@@ -1777,6 +1777,7 @@ static void bto_parse_function(BTOParser* parser, BTOASTNode** fn) {
 	bto_parse_name(parser, "a function name", &name);
 	BTOASTNode* const generics = bto_parse_generics(parser);
 	*fn = bto_parse_signature(parser, BTO_AST_FN, loc, 4);
+	if ((*fn)->kind == BTO_AST_POISON) return;
 	bto_ast_ref(*fn)->name = name;
 	const BTOASTNodes params = bto_ast_children(*fn);
 	BTOASTNode* const* const first = skd_slice_begin(params);
