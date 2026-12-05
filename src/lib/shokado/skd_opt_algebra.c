@@ -157,7 +157,7 @@ static void skd_opt_algebra_rebuild(SKDOptAlgebra* algebra, const SKDOptAlgebraS
                                     SKDIROpcode opcode, const SKDOptTerm* with, SKDUint32 n_terms)
 {
 	SKDIRPass* const pass = &algebra->pass;
-	SKDIROperand operands[SKD_IR_LIMIT];
+	SKDIROperand* const operands = skd_alloca_array(&pass->stack, SKDIROperand, n_terms + 1);
 	const SKDUint32 count = skd_opt_algebra_operands(algebra, opcode, with, n_terms, operands);
 	skd_ir_rebuild(pass->module, pass->ctx, pass->function, site->slot, opcode, operands, count);
 	pass->changed++;
@@ -170,7 +170,8 @@ static void skd_opt_algebra_build(SKDOptAlgebra* algebra, const SKDOptAlgebraSit
 {
 	SKDIREditor* const editor = &algebra->pass.editor;
 	SKDIRBlock* const block = site->block;
-	SKDIROperand operands[SKD_IR_LIMIT];
+	SKDIROperand* const operands =
+		skd_alloca_array(&algebra->pass.stack, SKDIROperand, n_terms + 1);
 	SKDIRValue values[2] = { SKD_IR_VALUE_NONE, SKD_IR_VALUE_NONE };
 	const SKDUint32 count = skd_opt_algebra_operands(algebra, opcode, terms, n_terms, operands);
 	skd_ir_edit_build(editor, block, site->at, opcode, types, n_results, operands, count, values);
@@ -1083,7 +1084,7 @@ void skd_opt_algebra(SKDIRModule* module, SKDLength* changed, SKDContext* ctx) {
 	SKDOptAlgebra algebra;
 	skd_memory_fill(&algebra, 0, sizeof algebra);
 	skd_ir_pass_init(&algebra.pass, module, ctx);
-	skd_opt_algebra_index(&algebra, &algebra.pass.arena->allocator);
+	skd_opt_algebra_index(&algebra, &algebra.pass.stack.arena->allocator);
 	skd_ir_pass_run(&algebra.pass, skd_opt_algebra_function);
 	*changed += algebra.pass.changed;
 	skd_ir_pass_fini(&algebra.pass);

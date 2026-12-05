@@ -51,7 +51,7 @@ struct SKDIRImage {
 	SKDUint64                             end;          // end of the last object placed, counted from the start of base
 	SKDMap(const void*, SKDIRImageObject) objects;      // by source, in offset order, backed by a scratch arena of the context
 	SKDVec(SKDIRImageFixup)               fixups;       // backed by a scratch arena of the context
-	SKDArena*                             arena;        // the flattened blocks, in a scratch arena of the context
+	SKDArena*                             arena;        // the flattened blocks, on the stack of the execute
 	SKDSet(const SKDType*)                types;        // claimed, backed by a scratch arena of the context
 	SKDTable                              inst_offsets; // image offset of each instruction written, backed by a scratch arena of the context
 	SKDIRModule*                          module;       // the module read into or written
@@ -506,10 +506,10 @@ static void skd_ir_image_init(SKDIRImage* image, SKDContext* ctx, SKDIRModule* m
 	image->end = SKD_IR_IMAGE_ALIGNMENT;
 }
 
-static void skd_ir_image_acquire(SKDIRImage* image) {
+static void skd_ir_image_acquire(SKDIRImage* image, SKDStack* stack) {
 	skd_acquire_scratch_set(image->ctx, &image->types, 64);
 	if (image->writing) {
-		image->arena = skd_acquire_scratch(image->ctx);
+		image->arena = stack->arena;
 		image->inst_offsets = skd_acquire_scratch_table(image->ctx);
 		skd_acquire_scratch_map(image->ctx, &image->objects, 256);
 		image->fixups = skd_acquire_scratch_vec(image->ctx, SKDIRImageFixup, 256);
@@ -522,7 +522,6 @@ static void skd_ir_image_release(SKDIRImage* image) {
 	skd_release_scratch_vec(ctx, image->fixups);
 	skd_release_scratch_table(ctx, &image->inst_offsets);
 	skd_release_scratch_map(ctx, &image->objects);
-	skd_release_scratch(ctx, image->arena);
 }
 
 static SKDSint32 skd_ir_image_compare(const void* udata, const void* a, const void* b) {
@@ -588,9 +587,9 @@ static void skd_ir_image_emit(const SKDIRImage* image, const SKDIRModule* module
 	}
 }
 
-static void skd_ir_image_execute_write(void* udata) {
+static void skd_ir_image_execute_write(SKDStack* stack, void* udata) {
 	SKDIRImage* const image = (SKDIRImage*)udata;
-	skd_ir_image_acquire(image);
+	skd_ir_image_acquire(image, stack);
 	skd_ir_image_walk_module(image, image->module);
 	skd_ir_image_emit(image, image->module, image->stream);
 	skd_ir_image_release(image);
@@ -608,14 +607,14 @@ SKDStatus skd_ir_image_write(const SKDIRModule* module, SKDStream* stream, SKDCo
 	return skd_profile_end(ctx, skd_context_execute(ctx, skd_ir_image_execute_write, &image));
 }
 
-static void skd_ir_image_execute_read(void* udata) {
+static void skd_ir_image_execute_read(SKDStack* stack, void* udata) {
 	SKDIRImage* const image = (SKDIRImage*)udata;
 	SKDIRModule* const module = image->module;
 	const SKDString bytes = image->bytes;
 	SKDMemoryStream memory;
 	SKDStream* const stream = skd_memory_stream_init(&memory, bytes);
 	SKDBool same = true;
-	skd_ir_image_acquire(image);
+	skd_ir_image_acquire(image, stack);
 	for (SKDLength n = SKD_COUNTOF(SKD_IR_IMAGE_LAYOUT), i = 0; i < n; i++) {
 		same &= skd_stream_read_u32(stream) == SKD_IR_IMAGE_LAYOUT[i];
 	}

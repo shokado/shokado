@@ -33,6 +33,10 @@ typedef SKDSlice(const SKDUint64) SKDValues;
 #define SKD_TYPE_SIZE_LIMIT (2ull << 30)
 #define SKD_TYPE_ANY_COUNT  0xffffffffu
 
+// Deepest nesting of types, counting every level from the type to its scalars. Walks over types run
+// inside the other walks SKD_DEPTH bounds.
+#define SKD_TYPE_DEPTH (SKD_DEPTH / 16)
+
 enum SKDSpace {
 #define SKD(name, ...) SKD_SPACE_##name,
 #include "tab/space.inl"

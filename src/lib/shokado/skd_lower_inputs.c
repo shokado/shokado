@@ -7,7 +7,7 @@ typedef struct SKDLowerInputs SKDLowerInputs;
 struct SKDLowerInputs {
 	SKDIRPass       pass;
 	SKDLowerFlags   flags;
-	const SKDType** types; // of each function before its zero-sized parameters go, backed by arena
+	const SKDType** types; // of each function before its zero-sized parameters go, backed by the stack of the pass
 };
 
 static SKDBool skd_lower_inputs_is_empty(const SKDType* type) {
@@ -19,7 +19,8 @@ static SKDBool skd_lower_inputs_is_empty(const SKDType* type) {
 static void skd_lower_inputs_call(SKDLowerInputs* inputs, SKDIRSlot* slot) {
 	const SKDIRInst* const inst = slot->inst;
 	const SKDTypes params = skd_type_params(inputs->types[skd_ir_index(inst, 0)]);
-	SKDIROperand operands[SKD_IR_LIMIT];
+	SKDIROperand* const operands =
+		skd_alloca_array(&inputs->pass.stack, SKDIROperand, 1 + skd_slice_length(params));
 	SKDUint32 n_operands = 1;
 	operands[0] = skd_ir_operand(inst, 0);
 	for skd_slice_enumerate(i, params) {
@@ -99,8 +100,7 @@ static void skd_lower_inputs_signature(SKDLowerInputs* inputs, SKDIRFunction* fn
 	const SKDTypes params = skd_type_params(signature);
 	const SKDLength n_parts = skd_slice_length(signature->parts);
 	const SKDLength n_args = skd_slice_length(fn->args);
-	const SKDType** const parts =
-		SKD_ALLOC_ARRAY(ctx, &pass->arena->allocator, const SKDType*, n_parts, false);
+	const SKDType** const parts = skd_alloca_array(&pass->stack, const SKDType*, n_parts);
 	SKDIRValue* const args =
 		SKD_ALLOC_ARRAY(ctx, &pass->module->arena.allocator, SKDIRValue, n_args + 1, true);
 	const SKDBool defined = n_args == skd_slice_length(params);
@@ -138,9 +138,8 @@ void skd_lower_inputs(SKDIRModule* module, SKDLowerFlags flags, SKDContext* ctx)
 	skd_ir_pass_init(&inputs.pass, module, ctx);
 	inputs.pass.concrete = true;
 	if (skd_lower_has(flags, SKD_LOWER_BIT_ZEROSIZE)) {
-		const SKDAllocator* const arena = &inputs.pass.arena->allocator;
 		const SKDLength n_functions = skd_slice_length(functions);
-		inputs.types = SKD_ALLOC_ARRAY(ctx, arena, const SKDType*, n_functions + 1, false);
+		inputs.types = skd_alloca_array(&inputs.pass.stack, const SKDType*, n_functions + 1);
 		for skd_slice_enumerate(i, functions) {
 			SKDIRFunction* const fn = skd_slice_load(functions, i);
 			inputs.types[i] = fn->symbol.type;

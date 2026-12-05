@@ -5,6 +5,12 @@
 #include "skd_fmt.h"
 #include "skd_stream.h"
 
+// Longest chain of 'const for' variables, each bounded by the one before, that one proof follows.
+// Past this a form is bounded by the ranges of its unknowns alone, which can refuse an index that
+// is always in range but does not accept one that is not. Each level recurses through frames many
+// times larger than those of other walks.
+#define BTO_AFFINE_DEPTH (SKD_DEPTH / 16)
+
 static SKDSint64 bto_affine_clamp(SKDSint64 value) {
 	return value > BTO_AFFINE_HUGE ? BTO_AFFINE_HUGE : SKD_MAX(value, -BTO_AFFINE_HUGE);
 }

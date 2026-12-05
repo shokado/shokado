@@ -256,7 +256,6 @@ static void skd_opt_bits_rewrite(SKDIRPass* pass, SKDIRBlock* block, SKDLength a
 	const SKDIRDemand demand = skd_opt_bits_demand(bits, inst);
 	const SKDUint64 want = bits->demanded[result];
 	const SKDIRValues values = skd_ir_operands(inst);
-	SKDIROperand operands[SKD_IR_LIMIT];
 	SKDBool zeroed = false;
 	if (demand == SKD_IR_DEMAND_ALL || want == 0) {
 		return;
@@ -267,6 +266,8 @@ static void skd_opt_bits_rewrite(SKDIRPass* pass, SKDIRBlock* block, SKDLength a
 		return;
 	}
 	// f(x) -> f(0), when f reads no bit of x
+	SKDIROperand* const operands =
+		skd_alloca_array(&pass->stack, SKDIROperand, skd_slice_length(values));
 	for skd_slice_enumerate(i, values) {
 		const SKDIRValue value = skd_slice_load(values, i);
 		const SKDType* const type = skd_ir_value_type(pass->function, value);

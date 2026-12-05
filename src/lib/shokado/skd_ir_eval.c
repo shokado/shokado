@@ -217,10 +217,9 @@ static SKDIREvalResult skd_ir_eval_transpose(const SKDIREvalCall* call) {
 	return SKD_IR_EVAL_OK;
 }
 
-static void skd_ir_eval_encode(const SKDIREval* eval, const SKDConst* x, SKDLength count,
-                               SKDUint8* to)
+static void skd_ir_eval_encode(const SKDIREval* eval, const SKDConst* x, SKDScalarType scalar,
+                               SKDLength count, SKDUint8* to)
 {
-	const SKDScalarType scalar = skd_type_scalar_of(x->type);
 	const SKDUint32 bytes = scalar.bits / 8;
 	for (SKDLength i = 0; i < count; i++) {
 		const SKDUint64 lane = skd_ir_eval_read(eval, x, i);
@@ -241,6 +240,7 @@ static SKDIREvalResult skd_ir_eval_run(const SKDIREvalCall* call, SKDUint32 op) 
 	const SKDLength count = call->count;
 	const SKDLength lanes = SKD_MAX(skd_const_count(call->type), skd_const_count(x->type));
 	const SKDUint32 width = skd_type_scalar_of(call->type).bits / 8;
+	const SKDScalarType first = skd_type_scalar_of(x->type);
 	SKDUint64 in[4][SKD_IR_EVAL_LANES];
 	SKDUint64 result[SKD_IR_EVAL_LANES];
 	SKDUint32 widths[4] = { 0, 0, 0, 0 };
@@ -249,8 +249,11 @@ static SKDIREvalResult skd_ir_eval_run(const SKDIREvalCall* call, SKDUint32 op) 
 		if (!skd_ir_eval_has_value(&x[k])) {
 			return SKD_IR_EVAL_UNSUPPORTED;
 		}
-		widths[k] = skd_type_scalar_of(x[k].type).bits / 8;
-		skd_ir_eval_encode(call->eval, &x[k], lanes, (SKDUint8*)in[k]);
+		// Every operand of an integer kernel is read at the width of the first.
+		SKDScalarType scalar = skd_type_scalar_of(x[k].type);
+		scalar.bits = first.kind == SKD_SCALAR_KIND_FLOAT ? scalar.bits : first.bits;
+		widths[k] = scalar.bits / 8;
+		skd_ir_eval_encode(call->eval, &x[k], scalar, lanes, (SKDUint8*)in[k]);
 	}
 	for (SKDLength at = 0; at < lanes; at += 4) {
 		const SKDVMKernel kernel = SKD_VM_KERNELS[op + SKD_MIN(lanes - at, 4) - 1];
@@ -283,7 +286,8 @@ static SKDIREvalResult skd_ir_eval_convert(const SKDIREvalCall* call) {
 	if (op != SKD_VM_OP_ILLEGAL) {
 		return skd_ir_eval_run(call, op);
 	}
-	skd_ir_eval_encode(call->eval, x, skd_const_count(call->type), (SKDUint8*)encoded);
+	const SKDScalarType scalar = skd_type_scalar_of(x->type);
+	skd_ir_eval_encode(call->eval, x, scalar, skd_const_count(call->type), (SKDUint8*)encoded);
 	skd_ir_eval_decode(call->type, (const SKDUint8*)encoded, call->out);
 	return SKD_IR_EVAL_OK;
 }
@@ -325,8 +329,9 @@ static SKDIREvalResult skd_ir_eval_mmul(const SKDIREvalCall* call) {
 	}
 	const SKDUint32 cols = (SKDUint32)skd_const_count(call->type) / rows;
 	const SKDUint32 dims = skd_vm_dims(rows, inner, cols, rows, inner, rows);
-	skd_ir_eval_encode(call->eval, &x[0], skd_const_count(left), (SKDUint8*)a);
-	skd_ir_eval_encode(call->eval, &x[1], skd_const_count(right), (SKDUint8*)b);
+	const SKDScalarType scalar = skd_type_scalar_of(call->type);
+	skd_ir_eval_encode(call->eval, &x[0], scalar, skd_const_count(left), (SKDUint8*)a);
+	skd_ir_eval_encode(call->eval, &x[1], scalar, skd_const_count(right), (SKDUint8*)b);
 	skd_ir_eval_product(call->type)(dims, product, a, b);
 	skd_ir_eval_decode(call->type, (const SKDUint8*)product, call->out);
 	return SKD_IR_EVAL_OK;
@@ -356,7 +361,7 @@ static SKDIREvalResult skd_ir_eval_power(const SKDIREvalCall* call) {
 	if (!skd_ir_eval_has_value(&call->x[0])) {
 		return SKD_IR_EVAL_UNSUPPORTED;
 	}
-	skd_ir_eval_encode(call->eval, &call->x[0], skd_const_count(type), (SKDUint8*)square);
+	skd_ir_eval_encode(call->eval, &call->x[0], scalar, skd_const_count(type), (SKDUint8*)square);
 	for (SKDLength n = skd_const_count(type), i = 0; i < n; i++) {
 		const SKDBool diagonal = rows == 0 || i % rows == i / rows;
 		const SKDUint64 one = scalar.kind == SKD_SCALAR_KIND_FLOAT && diagonal

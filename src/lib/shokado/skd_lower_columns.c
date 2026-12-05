@@ -29,7 +29,7 @@ static void skd_lower_columns_lanes(SKDLower* columns, SKDIRSlot* slot, const SK
 	const SKDUint32 n_operands = (SKDUint32)skd_slice_length(skd_ir_operands(inst));
 	const SKDUint32 cols = skd_type_cols(type);
 	const SKDType* const column = skd_type_member(type, 0);
-	SKDIROperand operands[SKD_IR_LIMIT];
+	SKDIROperand* const operands = skd_alloca_array(&pass->stack, SKDIROperand, n_operands);
 	SKDIROperand parts[4];
 	if (first) {
 		const SKDType* const from = skd_lower_columns_matrix(columns, inst, 1);

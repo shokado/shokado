@@ -890,6 +890,14 @@ def fold_builtins():
 	main.lacks(r' = (isnormal|fldexp|mtranspose|shuffle|bfi|ibfe|ubfe|fsign|fmin|bitcast) ')
 
 
+# 64-bit bit fields with 32-bit offsets and counts are folded to their values.
+@test
+def fold_widths():
+	main = expect(opt_ir('optfold-widths'))
+	for value in ('255', '22136', '280375465082880', '-8'):
+		main.has(r'store %r\d+, \$' + value + '$')
+
+
 @test
 def bits_reads():
 	ir = expect(opt_ir('optbits-reads'))

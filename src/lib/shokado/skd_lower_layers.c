@@ -152,8 +152,8 @@ static void skd_lower_layers_visit(SKDIRPass* pass, SKDIRBlock* block, SKDLength
 	const SKDIRInst* const chosen = skd_ir_value_def(pass->function, layer);
 	const SKDIROpcode opcode = skd_ir_opcode(chosen);
 	if (opcode != SKD_IR_LAYER && !layers->has_index[layer] && !queried) {
-		SKDIROperand operands[SKD_IR_LIMIT];
 		const SKDLength n_operands = skd_slice_length(skd_ir_operands(chosen));
+		SKDIROperand* const operands = skd_alloca_array(&pass->stack, SKDIROperand, n_operands);
 		const SKDLowerPlace place = skd_lower_site(layers->sites, layer);
 		for (SKDLength i = 0; i < n_operands; i++) {
 			const SKDIRValue in = skd_lower_value_at(chosen, i);

@@ -389,7 +389,7 @@ static void bto_parse_end(const BTOParser* parser, BTOASTNode* node) {
 }
 
 static void bto_parse_descend(BTOParser* parser) {
-	if (parser->depth >= BTO_PARSE_DEPTH) {
+	if (parser->depth >= SKD_DEPTH) {
 		bto_parse_fail(parser, "stack overflow");
 	} else {
 		parser->depth++;
@@ -398,7 +398,7 @@ static void bto_parse_descend(BTOParser* parser) {
 }
 
 static void bto_parse_link(BTOParser* parser, SKDUint32 depth) {
-	if (parser->peak >= BTO_PARSE_DEPTH) {
+	if (parser->peak >= SKD_DEPTH) {
 		bto_parse_fail(parser, "stack overflow");
 	} else {
 		parser->depth = depth + 1;
@@ -1953,7 +1953,8 @@ void bto_parse_init(BTOParser* parser, BTOAST* ast) {
 	parser->ast = ast;
 }
 
-static void bto_parse_execute(void* udata) {
+static void bto_parse_execute(SKDStack* stack, void* udata) {
+	(void)stack;
 	BTOParser* const parser = (BTOParser*)udata;
 	BTOAST* const ast = parser->ast;
 	const SKDFilesystem* const filesystem = parser->ctx->system->filesystem;

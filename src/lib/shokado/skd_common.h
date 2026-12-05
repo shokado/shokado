@@ -152,6 +152,7 @@ typedef struct SKDAllocator   SKDAllocator;
 typedef struct SKDDiagnostic  SKDDiagnostic;
 typedef struct SKDLines       SKDLines;
 typedef struct SKDContext     SKDContext;
+typedef struct SKDStack       SKDStack;
 typedef struct SKDVersion     SKDVersion;
 typedef struct SKDVecHeader   SKDVecHeader;
 typedef struct SKDBitset      SKDBitset;

@@ -180,7 +180,8 @@ static void skd_gen_drop_templates(SKDIRModule* module) {
 	module->templates = skd_agg(SKDIRFunctions){ skd_slice_data(module->templates), 0 };
 }
 
-static void skd_gen_lower_execute(void* udata) {
+static void skd_gen_lower_execute(SKDStack* stack, void* udata) {
+	(void)stack;
 	const SKDGenLower* const call = (const SKDGenLower*)udata;
 	skd_gen_drop_templates(call->module);
 	skd_ir_widen(call->module, call->ctx);
@@ -405,7 +406,7 @@ SKDUint32 skd_gen_math(const SKDGenOptions* options, SKDUint32 fast) {
 }
 
 SKDStatus skd_gen_execute(SKDGenerator* generator, SKDLength size, SKDGenerator base,
-                          void (*execute)(void* udata))
+                          SKDExecute execute)
 {
 	skd_memory_fill(generator, 0, size);
 	*generator = base;

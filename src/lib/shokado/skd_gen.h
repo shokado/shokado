@@ -2,6 +2,7 @@
 #define SKD_GEN_H
 
 #include "skd_common.h"
+#include "skd_context.h"
 #include "skd_ir_pass.h"
 #include "skd_opt.h"
 
@@ -297,7 +298,7 @@ void skd_generator_find_entry(SKDGenerator* generator, SKDString target, SKDStat
 SKD_API SKDGenOptions skd_gen_default_options(void);
 SKDUint32 skd_gen_math(const SKDGenOptions* options, SKDUint32 fast);
 SKDStatus skd_gen_execute(SKDGenerator* generator, SKDLength size, SKDGenerator base,
-                          void (*execute)(void* udata));
+                          SKDExecute execute);
 void skd_gen_check(SKDGenerator* generator, const SKDIRFunction* fn);
 void skd_gen_check_scope(const SKDGenerator* generator, SKDUint32 scope, SKDStatus status);
 SKDBool skd_gen_is_constant(const SKDIRInst* inst, const SKDBool* constants);

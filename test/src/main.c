@@ -304,7 +304,8 @@ static void main_mark_samples(const MainReach* reach, SKDUint8* samples) {
 	}
 }
 
-static void main_reach_execute(void* udata) {
+static void main_reach_execute(SKDStack* stack, void* udata) {
+	(void)stack;
 	MainReach* const reach = (MainReach*)udata;
 	skd_ir_reach(reach->module, &reach->functions, &reach->globals, reach->ctx);
 }

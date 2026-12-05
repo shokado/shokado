@@ -896,7 +896,8 @@ static void skd_gen_bto_write_main(SKDGenBTO* gen) {
 		"\treturn ok;\n}}\n");
 }
 
-static void skd_gen_bto_execute(void* udata) {
+static void skd_gen_bto_execute(SKDStack* stack, void* udata) {
+	(void)stack;
 	SKDGenBTO* const gen = (SKDGenBTO*)udata;
 	const SKDIRModule* const module = gen->base.module;
 	SKDStream* const stream = gen->base.stream;

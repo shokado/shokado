@@ -3066,7 +3066,8 @@ static void skd_spirv_fini(SKDSPIRV* spirv) {
 
 #undef SKD_SPIRV_SCRATCH
 
-static void skd_spirv_execute(void* udata) {
+static void skd_spirv_execute(SKDStack* stack, void* udata) {
+	(void)stack;
 	SKDSPIRV* const spirv = (SKDSPIRV*)udata;
 	skd_spirv_init(spirv);
 	skd_spirv_resolve_environment(spirv);

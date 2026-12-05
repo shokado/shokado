@@ -55,7 +55,8 @@ static void skd_vm_loader_ready(SKDVMLoader* loader) {
 	skd_vec_new(ctx, loader->line_locations, allocator, 256);
 }
 
-static void skd_vm_loader_load_execute(void* udata) {
+static void skd_vm_loader_load_execute(SKDStack* stack, void* udata) {
+	(void)stack;
 	SKDVMLoaderLoad* const load = (SKDVMLoaderLoad*)udata;
 	SKDVMLoader* const loader = load->loader;
 	SKDContext* const ctx = loader->ctx;
@@ -175,7 +176,8 @@ static SKDBool skd_vm_loader_invoke(SKDVMLoader* loader, const SKDVMLoaderCall* 
 	return true;
 }
 
-static void skd_vm_loader_call_execute(void* udata) {
+static void skd_vm_loader_call_execute(SKDStack* stack, void* udata) {
+	(void)stack;
 	SKDVMLoaderCall* const call = (SKDVMLoaderCall*)udata;
 	skd_vm_loader_ready(call->loader);
 	call->ran = skd_vm_loader_invoke(call->loader, call);

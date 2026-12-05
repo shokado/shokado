@@ -512,7 +512,7 @@ static void skd_ir_verify_nested(SKDIRVerifier* verifier, const SKDIRInst* inst,
 		inner.loop_const = SKD_NULLPTR;
 	}
 	inner.region = SKD_MAX(skd_ir_flags(inst), owners.region);
-	if (count != 0 && inner.depth > SKD_IR_DEPTH) {
+	if (count != 0 && inner.depth > SKD_DEPTH) {
 		skd_ir_verify_fail(verifier, inst, "nests deeper than a module may");
 	} else if (body && (SKDUint64)body->continues + body->breaks > SKD_IR_EDGES) {
 		skd_ir_verify_fail(verifier, inst, "has more edges than a loop may");
@@ -1789,7 +1789,8 @@ static void skd_ir_verify_module(SKDIRVerifier* verifier) {
 	skd_ir_verify_calls(verifier);
 }
 
-static void skd_ir_verify_execute(void* udata) {
+static void skd_ir_verify_execute(SKDStack* stack, void* udata) {
+	(void)stack;
 	const SKDIRVerifyCall* const call = (const SKDIRVerifyCall*)udata;
 	SKDContext* const ctx = call->ctx;
 	const SKDLength count = skd_slice_length(call->module->functions);
@@ -1809,7 +1810,8 @@ SKDStatus skd_ir_verify(const SKDIRModule* module, SKDContext* ctx) {
 	return skd_profile_end(ctx, status);
 }
 
-static void skd_ir_verify_function_execute(void* udata) {
+static void skd_ir_verify_function_execute(SKDStack* stack, void* udata) {
+	(void)stack;
 	SKDIRVerifier* const verifier = (SKDIRVerifier*)udata;
 	const SKDIRFunction* const fn = verifier->function;
 	skd_ir_verify_signature(verifier, fn);

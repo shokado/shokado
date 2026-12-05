@@ -45,7 +45,8 @@ static void skd_opt_run_mem(const SKDOptCall* call, SKDOptFlags flags) {
 // such as the same division by a constant in a quotient and a remainder. That simplification also
 // folds the zeros and chains of casts demanded bits leaves. Narrowing comes after DCE because it
 // counts every read of a load.
-static void skd_opt_execute(void* udata) {
+static void skd_opt_execute(SKDStack* stack, void* udata) {
+	(void)stack;
 	const SKDOptCall* const call = (const SKDOptCall*)udata;
 	const SKDOptFlags flags = call->flags;
 	SKDOptStats* const stats = call->stats;

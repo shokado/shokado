@@ -29,17 +29,18 @@
 // Ratio of slots to entries above which clearing a table frees the slots.
 #define SKD_TABLE_SHRINK_FACTOR 8
 
+// Nesting
+
+// Deepest nesting of expressions, statements, and types in the source, of the checks sema makes
+// inside one another, and of ifs and loops in a module. Deeper nesting is an error, IR images
+// nested deeper are refused, and calls are not inlined where inlining would nest deeper. This limit
+// is necessary to bound the stack, as the parser, sema, the verifier, passes, and the instancer
+// recurse once per level. Types, nested instantiations, and the chains of 'const for' variables a
+// proof follows are limited to a sixteenth of it, as their walks run inside the others or recurse
+// through larger frames.
+#define SKD_DEPTH 1024
+
 // IR
-
-// Deepest nesting of ifs and loops in a module. Modules nested deeper are refused. Calls are not
-// inlined where inlining would nest deeper. This limit is necessary to bound the stack, as passes
-// recurse once per level of nesting.
-#define SKD_IR_DEPTH 1024
-
-// Deepest nesting of types, counting every level from the type to its scalars. Deeper types are an
-// error in sema and when instances are made, and IR images with deeper types are refused. This
-// limit is necessary to bound the stack, as walks over types recurse once per level.
-#define SKD_TYPE_DEPTH 64
 
 // Maximum number of continue and break edges in one loop. Loops with more edges are refused. Calls
 // are left in place when inlining them would go past this. This limit is necessary to bound the
@@ -57,11 +58,6 @@
 // growth, as each instance can call several more.
 #define SKD_IR_INSTANCE_GROWTH 4
 #define SKD_IR_INSTANCE_BASE (1u << 16)
-
-// Deepest nesting of instantiations, where a compile-time value needs a function defined while
-// another is. Deeper nesting is an error. This limit is necessary to bound the stack, as the
-// instancer recurses once per level.
-#define SKD_IR_INSTANCE_DEPTH 64
 
 // Optimizer
 

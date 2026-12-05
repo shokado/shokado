@@ -3,17 +3,8 @@
 
 // Configuration knobs for Bento.
 
-// Deepest nesting of expressions, statements, and types the parser accepts. Nesting deeper than
-// this is an error.
-#define BTO_PARSE_DEPTH 1024
-
 // Number of tokens the parser reads from the lexer at a time.
 #define BTO_PARSE_TOKENS 64
-
-// Deepest nesting sema checks. Every expression, statement, type, and definition counts one level
-// when it is checked inside another. Nesting deeper than this is an error. This limit is necessary
-// to bound the stack, as sema recurses once per level.
-#define BTO_SEMA_DEPTH 1024
 
 // Maximum number of overloads allowed in one scope, including those brought in with 'using'. More
 // overloads than this is an error. This limit is necessary to prevent quadratic behavior as each
@@ -44,12 +35,6 @@
 // bounds of a 'const for' variable. Past this a form is bounded by the ranges of its unknowns
 // alone, which can refuse an index that is always in range but never accepts one that isn't.
 #define BTO_AFFINE_STEPS (1u << 14)
-
-// Longest chain of 'const for' variables, each bounded by the one before, that one proof follows.
-// Past this a form is bounded by the ranges of its unknowns alone, which can refuse an index that
-// is always in range but never accepts one that isn't. This limit is necessary to bound the stack,
-// as proofs recurse once per variable in the chain.
-#define BTO_AFFINE_DEPTH 64
 
 // Maximum length of an array spread with '...' into a compound literal that is copied one element
 // at a time. Longer arrays are copied by a loop. This limit is necessary to keep the size of the

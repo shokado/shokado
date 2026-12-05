@@ -1274,7 +1274,8 @@ static void skd_vm_compile_function(SKDVMBuilder* b, const SKDIRFunction* fn) {
 	skd_release_scratch_members(SKD_VM_FUNCTION_SCRATCH, b)
 }
 
-static void skd_vm_build(void* udata) {
+static void skd_vm_build(SKDStack* stack, void* udata) {
+	(void)stack;
 	SKDVMBuilder* const b = (SKDVMBuilder*)udata;
 	SKDContext* const ctx = b->base.ctx;
 	SKDStream* const stream = b->base.stream;

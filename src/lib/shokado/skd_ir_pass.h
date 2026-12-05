@@ -1,6 +1,7 @@
 #ifndef SKD_IR_PASS_H
 #define SKD_IR_PASS_H
 
+#include "skd_context.h"
 #include "skd_ir.h"
 
 SKD_EXTERN_C_BEGIN
@@ -37,7 +38,7 @@ struct SKDIRPass {
 	SKDIREditor          editor;
 	SKDIRInst*           loop;        // innermost loop around the walk
 	SKDIRInsts           exits;       // PHIs after that loop
-	SKDArena*            arena;
+	SKDStack             stack;       // of the pass, released when it ends
 	const SKDUint16*     effects;
 	const SKDUint32*     order;
 	const SKDUint64*     wants;       // opcodes the walk rewrites, or null for all of them

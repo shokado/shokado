@@ -91,13 +91,30 @@ void skd_report_(SKDContext* ctx, SKDDiagnostic diag, SKDString format, const SK
 	skd_buffer_stream_reset(message);
 }
 
-SKDStatus skd_context_execute(SKDContext* ctx, void (*fn)(void* udata), void* udata) {
+typedef struct SKDContextFrame SKDContextFrame;
+
+struct SKDContextFrame {
+	SKDContext* ctx;
+	SKDExecute  fn;
+	void*       udata;
+};
+
+// The stack is acquired inside the execute, where running out of memory raises.
+static void skd_context_run(void* udata) {
+	const SKDContextFrame* const frame = (const SKDContextFrame*)udata;
+	SKDStack stack = { frame->ctx, skd_acquire_scratch(frame->ctx) };
+	frame->fn(&stack, frame->udata);
+	skd_release_scratch(frame->ctx, stack.arena);
+}
+
+SKDStatus skd_context_execute(SKDContext* ctx, SKDExecute fn, void* udata) {
 	SKDExcept* const outer = ctx->env;
 	SKDArena* const acquired = ctx->acquired;
 	const SKDLength n_open = skd_vec_length(ctx->open);
+	SKDContextFrame frame = { ctx, fn, udata };
 	SKDExcept env;
 	ctx->env = &env;
-	const SKDBool returned = skd_except_execute(ctx, &env, fn, udata);
+	const SKDBool returned = skd_except_execute(ctx, &env, skd_context_run, &frame);
 	ctx->env = outer;
 	if (returned) {
 		return SKD_STATUS_OK;

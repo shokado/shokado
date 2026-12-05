@@ -2413,7 +2413,8 @@ static void skd_dxil_run(void* udata, SKDLLVMBCGen* gen, const SKDIRFunction* en
 	V(o, resources, SKDDXILResource, 8) V(o, resource_of, SKDUint32, 16) \
 	V(o, sampler_of, SKDUint32, 16) V(o, values, SKDDXILValue, 64) H(o, rows)
 
-static void skd_dxil_execute(void* udata) {
+static void skd_dxil_execute(SKDStack* stack, void* udata) {
+	(void)stack;
 	SKDDXIL* const dxil = (SKDDXIL*)udata;
 	SKDContext* const ctx = dxil->base.ctx;
 	const SKDLength n_globals = skd_slice_length(dxil->base.module->globals);

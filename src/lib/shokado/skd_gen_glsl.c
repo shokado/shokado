@@ -48,7 +48,7 @@ struct SKDGLSLFrame {
 
 struct SKDGLSL {
 	SKDGenerator                 base;
-	SKDArena*                    text;       // generated prefixes and names, in a scratch arena of the context
+	SKDArena*                    text;       // generated prefixes and names, on the stack of the execute
 	SKDVec(SKDGLSLIndex)         indexes;    // backed by a scratch arena of the context
 	SKDVec(SKDString)            fn_names;   // name of each function once called, backed by a scratch arena of the context
 	SKDVec(SKDUint32)            worklist;   // functions in the order they are written, backed by a scratch arena of the context
@@ -1964,11 +1964,11 @@ static void skd_glsl_name_inst(void* udata, SKDIRInst* inst) {
 	V(o, indexes, SKDGLSLIndex, 64) V(o, fn_names, SKDString, 16) V(o, worklist, SKDUint32, 16) \
 	V(o, uses, SKDUint8, 16) V(o, samples, SKDUint8, 16)
 
-static void skd_glsl_init(SKDGLSL* glsl) {
+static void skd_glsl_init(SKDGLSL* glsl, SKDStack* stack) {
 	SKDStream** const streams[] = { &glsl->types, &glsl->globals, &glsl->prototypes, &glsl->bodies };
 	SKDGenerator* const base = &glsl->base;
 	SKDContext* const ctx = base->ctx;
-	glsl->text = skd_acquire_scratch(ctx);
+	glsl->text = stack->arena;
 	skd_acquire_scratch_members(SKD_GLSL_SCRATCH, glsl)
 	skd_glsl_add_words(glsl, SKD_GLSL_RESERVED, 1);
 	skd_glsl_add_words(glsl, SKD_GLSL_BUILTIN_FUNCTIONS, 2);
@@ -1989,7 +1989,6 @@ static void skd_glsl_init(SKDGLSL* glsl) {
 
 static void skd_glsl_fini(SKDGLSL* glsl) {
 	SKDContext* const ctx = glsl->base.ctx;
-	skd_release_scratch(ctx, glsl->text);
 	for (SKDLength n = SKD_COUNTOF(glsl->buffers), i = n - 1; i < n; i--) {
 		skd_release_scratch_stream(ctx, &glsl->buffers[i]);
 	}
@@ -2060,9 +2059,9 @@ static void skd_glsl_functions(SKDGLSL* glsl) {
 	skd_glsl_images(glsl);
 }
 
-static void skd_glsl_execute(void* udata) {
+static void skd_glsl_execute(SKDStack* stack, void* udata) {
 	SKDGLSL* const glsl = (SKDGLSL*)udata;
-	skd_glsl_init(glsl);
+	skd_glsl_init(glsl, stack);
 	skd_glsl_main(glsl);
 	skd_glsl_functions(glsl);
 	skd_glsl_write(glsl, glsl->base.stream);

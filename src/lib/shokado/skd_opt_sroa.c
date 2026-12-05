@@ -213,7 +213,8 @@ static void skd_opt_sroa_split_phi(SKDOptSROA* sroa, SKDIRBlock* block, SKDLengt
 	const SKDBool phi = opcode == SKD_IR_PHI;
 	const SKDIRValues operands = skd_ir_operands(inst);
 	const SKDUint32 n_operands = (SKDUint32)skd_slice_length(operands);
-	SKDIROperand picks[SKD_IR_LIMIT] = { SKD_IR_NONE };
+	SKDIROperand* const picks =
+		SKD_ALLOC_ARRAY(ctx, &sroa->pass.stack.arena->allocator, SKDIROperand, n_operands, true);
 	const SKDOptSROAShape shape = skd_opt_sroa_shape(sroa, type);
 	SKDLength a = 0;
 	SKDLength b = 0;

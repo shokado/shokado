@@ -131,7 +131,7 @@ static SKDIRSlot skd_opt_inline_clone(SKDOptInline* in, SKDIRSlot from, SKDOptTa
 	const SKDUint32 n_operands = (SKDUint32)skd_slice_length(skd_ir_operands(inst));
 	const SKDUint32 n_blocks = skd_ir_opcode_blocks(opcode);
 	const SKDIRValue first = in->map[result].word;
-	SKDIROperand operands[SKD_IR_LIMIT];
+	SKDIROperand* const operands = skd_alloca_array(&in->pass.stack, SKDIROperand, n_operands);
 	for (SKDUint32 i = 0; i < n_operands - n_blocks; i++) {
 		operands[i] = skd_opt_inline_map(in, inst, i);
 	}
@@ -163,7 +163,7 @@ static void skd_opt_inline_loop(SKDOptInline* in, const SKDIRBlock* from, SKDLen
 	const SKDUint32 n_results = in->n_results;
 	const SKDBool falls = skd_ir_falls_through(in->callee, source.inst);
 	SKDOptTarget inner = { body->breaks, skd_vec_length(in->edges) };
-	SKDIROperand operands[SKD_IR_LIMIT];
+	SKDIROperand* const operands = skd_alloca_array(&pass->stack, SKDIROperand, SKD_IR_LIMIT);
 	const SKDIRSlot clone = skd_opt_inline_clone(in, source, &inner);
 	skd_vec_push(ctx, *out, clone);
 	const SKDUint32 n_edges = (SKDUint32)inner.edge;
@@ -339,7 +339,7 @@ static SKDBool skd_opt_inline_site(SKDOptInline* in, SKDIRSlot call, const SKDIR
 	const SKDBool ends = skd_ir_opcode(last) == SKD_IR_RETURN;
 	const SKDBool straight = skd_opt_inline_is_straight(callee, info, block);
 	const SKDUint64 left = always ? in->ceiling : in->units_left;
-	if (!info->fits || info->units > left || in->depth + info->depth + !straight > SKD_IR_DEPTH) {
+	if (!info->fits || info->units > left || in->depth + info->depth + !straight > SKD_DEPTH) {
 		skd_vec_push(ctx, *out, call);
 		return false;
 	} else if (skd_vec_length(in->map) < skd_slice_length(callee->values)) {
@@ -374,7 +374,7 @@ static SKDBool skd_opt_inline_site(SKDOptInline* in, SKDIRSlot call, const SKDIR
 	} else {
 		// x = f(a), with f(p) { B } -> loop { B, with p -> a and return v -> break }; x = phi(v, ...)
 		SKDOptTarget target = { 0, skd_vec_length(in->edges) };
-		SKDIROperand operands[SKD_IR_LIMIT];
+		SKDIROperand* const operands = skd_alloca_array(&pass->stack, SKDIROperand, SKD_IR_LIMIT);
 		const SKDIROperand inner = skd_ir_literal(skd_opt_inline_block(in, body, &target, true));
 		const SKDIRSlot loop =
 			skd_ir_pass_new_inst(pass, SKD_IR_LOOP, SKD_IR_SCOPE_DISPATCH, 0, &inner, 1, in->location);
@@ -476,7 +476,7 @@ static void skd_opt_inline_module(SKDIRModule* module, SKDLength* inlined, SKDBo
 	in.ceiling = SKD_OPT_INLINE_CEILING;
 	in.always_only = always_only;
 	skd_ir_pass_init(&in.pass, module, ctx);
-	const SKDAllocator* const allocator = &in.pass.arena->allocator;
+	const SKDAllocator* const allocator = &in.pass.stack.arena->allocator;
 	in.callees = SKD_ALLOC_ARRAY(ctx, allocator, SKDOptCallee, n_callees, true);
 	skd_type_intern(&module->types, ctx, boolean, &in.boolean);
 	in.map = skd_acquire_scratch_vec(in.pass.ctx, SKDIROperand, 64);

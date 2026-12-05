@@ -152,7 +152,8 @@ static void skd_ir_clone_begin(SKDIRCloner* cloner) {
 	}
 }
 
-static void skd_ir_clone_execute(void* udata) {
+static void skd_ir_clone_execute(SKDStack* stack, void* udata) {
+	(void)stack;
 	SKDIRCloner* const cloner = (SKDIRCloner*)udata;
 	const SKDIRModule* const module = cloner->module;
 	SKDIRModule* const clone = cloner->clone;
@@ -213,7 +214,8 @@ static SKDIRFunction* skd_ir_extract_declare(SKDIRCloner* cloner, const SKDIRFun
 	return fn;
 }
 
-static void skd_ir_extract_execute(void* udata) {
+static void skd_ir_extract_execute(SKDStack* stack, void* udata) {
+	(void)stack;
 	SKDIRCloner* const cloner = (SKDIRCloner*)udata;
 	const SKDIRModule* const module = cloner->module;
 	SKDIRModule* const piece = cloner->clone;

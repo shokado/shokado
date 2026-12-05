@@ -462,7 +462,8 @@ static void skd_link_add_module(SKDLinker* linker, const SKDIRModule* module) {
 	skd_link_bodies(linker, generic, source, module->templates, n_templates);
 }
 
-static void skd_link_add_execute(void* udata) {
+static void skd_link_add_execute(SKDStack* stack, void* udata) {
+	(void)stack;
 	const SKDLinkAdd* const add = (const SKDLinkAdd*)udata;
 	skd_link_add_module(add->linker, add->module);
 }
@@ -511,9 +512,9 @@ SKDStatus skd_linker_add(SKDLinker* linker, const SKDIRModule* module) {
 	return skd_profile_end(linker->ctx, status == SKD_STATUS_OK ? linker->status : status);
 }
 
-static void skd_link_instantiate_execute(void* udata) {
+static void skd_link_instantiate_execute(SKDStack* stack, void* udata) {
 	SKDLinker* const linker = (SKDLinker*)udata;
-	if (!skd_ir_instancer_instantiate(&linker->instancer)) {
+	if (!skd_ir_instancer_instantiate(&linker->instancer, stack)) {
 		linker->status = SKD_STATUS_LINK;
 	}
 }
@@ -524,7 +525,7 @@ SKDStatus skd_linker_instantiate(SKDLinker* linker) {
 	return skd_profile_end(linker->ctx, status == SKD_STATUS_OK ? linker->status : status);
 }
 
-static void skd_link_request_execute(void* udata) {
+static void skd_link_request_execute(SKDStack* stack, void* udata) {
 	SKDLinkRequest* const request = (SKDLinkRequest*)udata;
 	SKDLinker* const linker = request->linker;
 	const SKDLinkSource* const source = skd_link_find_source(linker, request->module);
@@ -534,7 +535,8 @@ static void skd_link_request_execute(void* udata) {
 	const SKDUint32 generic = source->ids[SKD_IR_SYMBOL_TEMPLATE][request->generic];
 	const SKDType* const type = skd_link_type(linker, source, request->type);
 	SKDIRInstancer* const instancer = &linker->instancer;
-	request->done = skd_ir_instancer_request(instancer, generic, type, request->at, request->id);
+	request->done =
+		skd_ir_instancer_request(instancer, stack, generic, type, request->at, request->id);
 }
 
 SKDStatus skd_linker_instance(SKDLinker* linker, const SKDIRModule* module, SKDUint32 generic,
@@ -592,11 +594,10 @@ static void skd_link_name_output(const SKDLinkJob* job) {
 	skd_slice_clone(job->ctx, &job->output->name, &job->output->arena.allocator, name);
 }
 
-static void skd_link_execute(void* udata) {
+static void skd_link_execute(SKDStack* stack, void* udata) {
 	SKDLinkJob* const job = (SKDLinkJob*)udata;
 	SKDContext* const ctx = job->ctx;
-	SKDArena* const scratch = skd_acquire_scratch(ctx);
-	const SKDAllocator* const allocator = &scratch->allocator;
+	const SKDAllocator* const allocator = &stack->arena->allocator;
 	SKDIRBuilder builder;
 	SKDLinker linker;
 	skd_link_name_output(job);
@@ -620,7 +621,6 @@ cleanup:
 	skd_linker_fini(&linker);
 	skd_ir_builder_fini(&builder);
 	skd_eval_release(job->evaluator);
-	skd_release_scratch(ctx, scratch);
 }
 
 SKDStatus skd_link(SKDIRModule* output, const SKDIRModule* const* modules, SKDLength count,

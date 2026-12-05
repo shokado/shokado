@@ -1901,7 +1901,8 @@ static void skd_air_run(void* udata, SKDLLVMBCGen* gen, const SKDIRFunction* ent
 	V(o, samples, SKDUint8, 16) V(o, struct_infos, SKDAIRInfo, 8) H(o, struct_info_ids) \
 	H(o, memory_types)
 
-static void skd_air_execute(void* udata) {
+static void skd_air_execute(SKDStack* stack, void* udata) {
+	(void)stack;
 	SKDAIR* const air = (SKDAIR*)udata;
 	SKDContext* const ctx = air->base.ctx;
 	const SKDLength n_globals = skd_slice_length(air->base.module->globals);
