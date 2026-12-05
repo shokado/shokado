@@ -402,7 +402,7 @@ TEST_ENTRIES = entries('''
 	context-samples:shade.frag context-samples:fade.frag builtin-outputs:layered.vert
 	builtin-outputs:deeper.frag builtin-outputs:shallower.frag interpolate-sampling:project.vert
 	interpolate-sampling:shade.frag immediates:project.vert immediates:shade.frag immediates:fill.comp
-	immediates:textured.frag
+	immediates:textured.frag build-options:options.comp
 ''')
 ES_ENTRIES = entries('''
 	test:project.vert test:tint.frag test:shade.frag glsl-names:shade.frag glsl-index:main.comp
@@ -434,13 +434,14 @@ AIR_ENTRIES = entries('''
 	context-samples:shade context-samples:fade builtin-outputs:layered builtin-outputs:deeper
 	builtin-outputs:shallower interpolate-sampling:project interpolate-sampling:shade
 	immediates:project immediates:shade immediates:fill immediates:textured immediates:stamp
-	immediates-samplers:blit
+	immediates-samplers:blit build-options:options
 ''')
 # Entry points using 8-bit buffers, tuples, struct values, references to structs, or math with no
 # translation to DXIL yet.
 DXIL_MISSING = {'mats', 'tuples', 'transcendental', 'generic', 'functions', 'spaces', 'walks',
 	'unrolled', 'destructure', 'context-data:main', 'build-function-values:values',
-	'build-bools:bools', 'spirv-copies:copy', 'air-matrices', 'spirv-bindless:bound'}
+	'build-bools:bools', 'spirv-copies:copy', 'air-matrices', 'spirv-bindless:bound',
+	'build-options:options'}
 DXIL_IMAGE_ENTRIES = entries('''
 	glsl-sampled:paint glsl-sampled:simple glsl-sampled:layers glsl-sampled:stack
 	glsl-sampled:resolve glsl-sampled:single glsl-sampled:copy glsl-sampled:fetch
@@ -2109,6 +2110,14 @@ def generic_structs():
 @gpu
 def const_if():
 	compute('build-const-if', expect=values('10 4 4 9 6 2'))
+
+
+@gpu
+def options():
+	compute('build-options', expect=values('''
+		26001007 26002004 25005007 25006007 22100013 22100016 17100007 17100022
+		10100025 10100007 10100031 10100034 10100007 10100040 10100043 10100007
+	'''))
 
 
 @gpu

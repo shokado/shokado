@@ -30,7 +30,8 @@ enum BTOTokenFlag {
 	BTO_TOKEN_FLAG_COMPOUND = 1 << 6,
 	BTO_TOKEN_FLAG_COMPARE  = 1 << 7,
 	BTO_TOKEN_FLAG_LOGICAL  = 1 << 8,
-	BTO_TOKEN_FLAG_BITWISE  = 1 << 9
+	BTO_TOKEN_FLAG_BITWISE  = 1 << 9,
+	BTO_TOKEN_FLAG_LITERAL  = 1 << 10
 };
 typedef enum BTOTokenFlag BTOTokenFlag;
 

@@ -14,6 +14,7 @@ SKD(STRUCT,    "",       1, 0, ANY, ANY, 0, 0,          ALL,                  0,
 SKD(SIGNATURE, "",       1, 1, ANY, ANY, 0, 0,          ALL,                  0,                                      0)
 SKD(FUNCTION,  "",       1, 1, ANY, ANY, 0, 0,          K(SIGNATURE),         0,                                      0)
 SKD(TUPLE,     "",       1, 0, ANY, 0,   0, 0,          ALL,                  0,                                      0)
+SKD(OPTION,    "",       1, 1, 2,   0,   0, 0,          PAYLOADS,             0,                                      0)
 SKD(REFERENCE, "",       1, 2, 2,   0,   0, 0,          ALL & ~K(REFERENCE),  0,                                      0)
 SKD(IMAGE,     "",       1, 1, 1,   2,   0, 0,          K(SCALAR) | K(PARAM), S(SINT) | S(UINT) | S(FLOAT),           0)
 SKD(SAMPLER,   "",       1, 0, 0,   0,   0, 0,          ALL,                  0,                                      0)

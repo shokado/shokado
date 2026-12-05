@@ -1201,7 +1201,7 @@ static const SKDType* skd_ir_element(const SKDType* aggregate, SKDIROperandType 
 		return SKD_NULLPTR;
 	} else if (subscript.literal && (unsized || subscript.value < skd_type_length(aggregate))) {
 		return skd_type_member(aggregate, (SKDLength)subscript.value);
-	} else if (aggregate->kind == SKD_TYPE_KIND_STRUCT) {
+	} else if (skd_type_is_record(aggregate)) {
 		return SKD_NULLPTR;
 	} else if (subscript.literal || (type && type->kind == SKD_TYPE_KIND_ENUM)) {
 		return skd_type_member(aggregate, 0);
@@ -1237,7 +1237,9 @@ static SKDBool skd_ir_can_convert(const SKDType* from, const SKDType* to, SKDBoo
 	SKDScalarType b;
 	const SKDUint32 have = skd_type_kinds(skd_type_underlying(from));
 	const SKDUint32 want = skd_type_kinds(skd_type_underlying(to));
-	if (bitcast && (skd_type_is_handle(from) || skd_type_is_handle(to))) {
+	if (bitcast && skd_type_underlying(from) == skd_type_underlying(to)) {
+		return true;
+	} else if (bitcast && (skd_type_is_handle(from) || skd_type_is_handle(to))) {
 		return skd_type_is_handle(from)
 			? skd_type_fits_handle(from, to)
 			: skd_type_fits_handle(to, from);
@@ -1269,6 +1271,16 @@ static SKDBool skd_ir_check_convert(const SKDIRTypingView* view) {
 
 static SKDBool skd_ir_check_bitcast(const SKDIRTypingView* view) {
 	return skd_ir_can_convert(view->columns[SKD_IR_COLUMN_A], view->columns[SKD_IR_COLUMN_R], true);
+}
+
+static SKDBool skd_ir_check_test(const SKDIRTypingView* view) {
+	return skd_ir_has_bits(view->columns[SKD_IR_COLUMN_R], SKD_KINDS_BOOL, 1, 32)
+	    && skd_type_is_free_option(view->columns[SKD_IR_COLUMN_A]);
+}
+
+static SKDBool skd_ir_check_null(const SKDIRTypingView* view) {
+	return skd_type_is_free_option(view->types->named)
+	    && view->columns[SKD_IR_COLUMN_R] == view->types->named;
 }
 
 static SKDBool skd_ir_check_power(const SKDIRTypingView* view) {
@@ -1305,7 +1317,7 @@ static SKDBool skd_ir_check_transpose(const SKDIRTypingView* view) {
 }
 
 static SKDBool skd_ir_check_construct(const SKDIRTypingView* view) {
-	const SKDType* const result = view->columns[SKD_IR_COLUMN_R];
+	const SKDType* const result = skd_type_underlying(view->columns[SKD_IR_COLUMN_R]);
 	SKDLength lanes = 0;
 	SKDScalarType own;
 	switch (result->kind) {
@@ -1321,7 +1333,7 @@ static SKDBool skd_ir_check_construct(const SKDIRTypingView* view) {
 		}
 		return lanes == skd_type_lanes(result);
 	case SKD_TYPE_KIND_MATRIX: case SKD_TYPE_KIND_ARRAY: case SKD_TYPE_KIND_TABLE:
-	case SKD_TYPE_KIND_STRUCT:
+	case SKD_TYPE_KIND_STRUCT: case SKD_TYPE_KIND_OPTION:
 		if (view->types->count != skd_type_length(result)) {
 			return false;
 		}
@@ -2635,6 +2647,36 @@ SKDIROperand skd_ir_build_number(SKDIRBuilder* builder, const SKDType* type, SKD
 	return skd_ir_build_value(builder, SKD_IR_CONSTRUCT, type, lanes, (SKDUint32)count);
 }
 
+// Wrap 'value' in the option 'to', read the value of the option 'from', or test 'from' for a value.
+// An option of a handle is the handle itself. An empty one is represented by the target's empty
+// pattern.
+static SKDIROperand skd_ir_build_option(SKDIRBuilder* builder, SKDIROperand value,
+                                        const SKDType* from, const SKDType* to)
+{
+	const SKDBool test = from->kind == SKD_TYPE_KIND_OPTION && to == &SKD_TYPE_B32;
+	const SKDType* const option = test || to->kind != SKD_TYPE_KIND_OPTION ? from : to;
+	if (skd_type_is_free_option(option)) {
+		return test
+			? skd_ir_build_unary(builder, SKD_IR_TEST, to, value)
+			: skd_ir_build_typed(builder, SKD_IR_BITCAST, to, from, &value, 1);
+	} else if (to->kind == SKD_TYPE_KIND_OPTION) {
+		const SKDIROperand parts[2] = { value, skd_ir_build_b32(builder, true) };
+		return skd_ir_build_value(builder, SKD_IR_CONSTRUCT, to, parts, 2);
+	}
+	const SKDIROperand operands[2] = { value, skd_ir_build_i32(builder, test ? 1 : 0) };
+	return skd_ir_build_value(builder, SKD_IR_EXTRACT, to, operands, 2);
+}
+
+SKDIROperand skd_ir_build_null(SKDIRBuilder* builder, const SKDType* type) {
+	if (skd_type_is_free_option(type)) {
+		return skd_ir_build_typed(builder, SKD_IR_NULL, type, type, SKD_NULLPTR, 0);
+	}
+	const SKDIROperand undef =
+		skd_ir_build_value(builder, SKD_IR_UNDEF, skd_type_member(type, 0), SKD_NULLPTR, 0);
+	const SKDIROperand parts[2] = { undef, skd_ir_build_b32(builder, false) };
+	return skd_ir_build_value(builder, SKD_IR_CONSTRUCT, type, parts, 2);
+}
+
 SKDIROperand skd_ir_build_convert(SKDIRBuilder* builder, SKDIROperand value, const SKDType* from,
                                   const SKDType* to)
 {
@@ -2643,6 +2685,8 @@ SKDIROperand skd_ir_build_convert(SKDIRBuilder* builder, SKDIROperand value, con
 	const SKDBool test = skd_type_scalar_of(to).kind == SKD_SCALAR_KIND_BOOL;
 	if (from == to) {
 		return value;
+	} else if (from->kind == SKD_TYPE_KIND_OPTION || to->kind == SKD_TYPE_KIND_OPTION) {
+		return skd_ir_build_option(builder, value, from, to);
 	} else if (concrete && truth && !test) {
 		// T(b) -> b ? 1 : 0
 		const SKDType* wide = &SKD_TYPE_B32;

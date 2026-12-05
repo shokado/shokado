@@ -72,6 +72,7 @@ struct BTOASTNode {
 	SKDUint8       kind;
 	SKDUint8       op;
 	SKDUint8       constancy; // bits of BTOSemaConst, set by sema
+	SKDBool        wrapped;   // set by sema where the value is wrapped in an option of its type
 	SKDUint32      count;
 	SKDLocation    location[2];
 	const SKDType* resolved;

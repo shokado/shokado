@@ -340,10 +340,16 @@ static void skd_glsl_insert_name(SKDGLSL* glsl, const void* key, SKDString name)
 	}
 }
 
+static const SKDString SKD_GLSL_OPTION_FIELDS[] = {
+	SKD_STRING_INIT("value"), SKD_STRING_INIT("present")
+};
+
 static void skd_glsl_field(const SKDGLSL* glsl, SKDStream* stream, const SKDType* type,
                            SKDLength index)
 {
-	const SKDString name = type->as.structure.names[index];
+	const SKDString name = type->kind == SKD_TYPE_KIND_OPTION
+		? SKD_GLSL_OPTION_FIELDS[index]
+		: type->as.structure.names[index];
 	SKDLength end = skd_string_length(name);
 	for (; end > 0 && skd_char_is_digit(skd_slice_load(name, end - 1)); end--) {
 	}
@@ -383,7 +389,8 @@ static const SKDType* skd_glsl_elem(const SKDType* type, SKDLength* count) {
 }
 
 static void skd_glsl_type(SKDGLSL* glsl, SKDStream* stream, const SKDType* type) {
-	const SKDType* const base = skd_type_unarray(type);
+	const SKDType* const elem = skd_type_unarray(type);
+	const SKDType* const base = skd_type_is_free_option(elem) ? skd_type_underlying(elem) : elem;
 	SKDLength count = 0;
 	if (base->kind == SKD_TYPE_KIND_SCALAR) {
 		skd_glsl_scalar_name(glsl, stream, base->as.scalar, false);
@@ -397,7 +404,7 @@ static void skd_glsl_type(SKDGLSL* glsl, SKDStream* stream, const SKDType* type)
 		skd_stream_print(stream, SKD_STRING("int"));
 	} else if (base->kind == SKD_TYPE_KIND_DOMAIN) {
 		skd_glsl_type(glsl, stream, skd_type_underlying(base));
-	} else if (base->kind == SKD_TYPE_KIND_STRUCT) {
+	} else if (skd_type_is_record(base)) {
 		skd_stream_print(stream, *skd_glsl_lookup(glsl, base, SKD_STRING("")));
 	} else if (base->kind == SKD_TYPE_KIND_REFERENCE) {
 		skd_glsl_type(glsl, stream, skd_type_nonref(base));
@@ -438,7 +445,7 @@ static void skd_glsl_separate(SKDStream* stream, SKDLength index) {
 // Name a type and declare the types a struct is made of first, as GLSL requires structs to be
 // declared before use.
 static void skd_glsl_name_type(SKDGLSL* glsl, const SKDType* type) {
-	const SKDBool structure = type->kind == SKD_TYPE_KIND_STRUCT;
+	const SKDBool structure = skd_type_is_record(type);
 	if (type->kind == SKD_TYPE_KIND_SAMPLER) {
 		skd_glsl_fail(glsl, "OpenGL has no separate samplers and binds '[sampled; N]T' instead");
 	} else if (structure && skd_glsl_lookup(glsl, type, SKD_STRING(""))) {
@@ -452,7 +459,10 @@ static void skd_glsl_name_type(SKDGLSL* glsl, const SKDType* type) {
 		return;
 	}
 	SKDStream* const types = glsl->types;
-	const SKDString name = skd_glsl_choose_name(glsl, type->as.structure.name, 0);
+	const SKDString written = type->kind == SKD_TYPE_KIND_OPTION
+		? SKD_STRING("Option")
+		: type->as.structure.name;
+	const SKDString name = skd_glsl_choose_name(glsl, written, 0);
 	skd_glsl_insert_name(glsl, type, name);
 	skd_fmt(types, "struct {} {{\n", name);
 	for (SKDLength n = skd_type_length(type), i = 0; i < n; i++) {
@@ -610,7 +620,7 @@ static void skd_glsl_constant(SKDGLSL* glsl, SKDStream* stream, const SKDType* t
 	if (vector || type->kind == SKD_TYPE_KIND_MATRIX) {
 		count = vector ? skd_type_lanes(type) : (SKDLength)skd_type_cols(type) * skd_type_rows(type);
 		elem = &scalar;
-	} else if (!elem && type->kind != SKD_TYPE_KIND_STRUCT) {
+	} else if (!elem && !skd_type_is_record(type)) {
 		skd_glsl_literal(glsl, stream, type, data[(*offset)++]);
 		return;
 	}
@@ -646,7 +656,7 @@ static void skd_glsl_base(SKDGLSL* glsl, SKDStream* stream, const SKDGLSLAccessC
 static void skd_glsl_member(const SKDGLSL* glsl, SKDStream* stream, const SKDType* type,
                             SKDGLSLIndex index)
 {
-	if (type->kind == SKD_TYPE_KIND_STRUCT) {
+	if (skd_type_is_record(type)) {
 		skd_stream_print_char(stream, '.');
 		skd_glsl_field(glsl, stream, type, index.value);
 	} else if (type->kind == SKD_TYPE_KIND_VECTOR && index.kind == SKD_GLSL_INDEX_LITERAL) {

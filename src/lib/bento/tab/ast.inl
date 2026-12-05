@@ -69,6 +69,7 @@ BTO(TYPE_NAME,     "type-name",     REF,     0,                                 
 BTO(TYPE_BRACKET,  "type-bracket",  NODE,    0,                                   POISON_EXPR)
 BTO(TYPE_TUPLE,    "type-tuple",    NODE,    0,                                   POISON_TYPE)
 BTO(TYPE_REF,      "type-ref",      NODE,    0,                                   POISON_EXPR)
+BTO(TYPE_OPTION,   "type-option",   NODE,    0,                                   POISON_EXPR)
 BTO(TYPE_FUNCTION, "type-function", EXPR,    0,                                   POISON_DECL)
 BTO(TYPE_SPACE,    "type-space",    REF,     0,                                   POISON_EXPR)
 

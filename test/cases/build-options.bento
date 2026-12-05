@@ -1,0 +1,66 @@
+// Options of values are tested in conditions and read as their values across branches and loops.
+
+import std;
+
+struct Data {
+	[[storage(0)]] results: [array; _]u32,
+}
+
+struct Pair {
+	x: u32,
+	y: u32,
+}
+
+// Find the first odd number from 'from' below 'limit'.
+fn odd(from: u32, limit: u32) -> ?u32 {
+	for let i = from; i < limit; i += 1 {
+		if i % 2 == 1 {
+			return i;
+		}
+	}
+	return null;
+}
+
+fn pair(i: u32) -> ?Pair {
+	if i % 3 == 0 {
+		return null;
+	}
+	return Pair { .x = i, .y = i * 2 };
+}
+
+fn either(a: ?u32, b: ?u32) -> u32 {
+	if a && b {
+		return a + b;
+	} else if !a {
+		return 100;
+	}
+	return a;
+}
+
+// Sum the odd numbers from 'from' below 'limit'.
+fn walk(from: u32, limit: u32) -> u32 {
+	let total: u32 = 0;
+	for let at = odd(from, limit); at; at = odd(at + 1, limit) {
+		total += at;
+	}
+	return total;
+}
+
+[[stage(.Compute), workgroup_size(16)]]
+fn options(cs: Data) with (t: std::Dispatch) {
+	let i = t.thread.id.x;
+	let p = pair(i);
+	let total: u32 = 0;
+	if p {
+		p.y += 1;
+		total = p.x + p.y;
+	}
+	let none: ?u32;
+	let some: ?u32 = i;
+	total += either(odd(i, 4), some) * 1000;
+	total += either(none, some) * 100000;
+	if !p {
+		total += 7;
+	}
+	cs.results[i] = total + walk(i, 9) * 1000000;
+}

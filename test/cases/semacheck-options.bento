@@ -1,0 +1,146 @@
+struct Pair {
+	x: u32,
+	y: u32,
+}
+
+fn empty(p: &thread ?u32) {
+	*p = null;
+}
+
+fn found(c: b32) -> ?u32 {
+	if c {
+		return 7;
+	}
+	return null;
+}
+
+fn literals(x: u32) -> u32 {
+	let a: u32 = null; // error: expected 'u32' but found 'null'
+	let b = null; // error: the type of 'null' cannot be inferred // help: write the option's type, as in 'let x: ?u32 = null'
+	let c: ?&thread u32 = null; // error: options cannot contain references yet
+	return x;
+}
+
+fn unwrapped(c: b32) -> u32 {
+	let a = found(c);
+	let b = a + 1; // error: '+' cannot be used on '?u32' and '?u32'
+	let d = a == null; // error: '==' cannot be used on '?u32' and '?u32'
+	let e = a ? a : 0;
+	return e; // error: expected 'u32' but found '?u32'
+}
+
+fn tested(c: b32) -> u32 {
+	let a = found(c);
+	let b: ?u32 = 3;
+	let total: u32 = 0;
+	if a {
+		total += a;
+	}
+	if a && b {
+		total += a + b;
+	}
+	if !a || !b {
+	} else {
+		total += a * b;
+	}
+	if !a {
+		return total;
+	}
+	return total + a;
+}
+
+fn assigned(c: b32) -> u32 {
+	let a = found(c);
+	let total: u32 = 0;
+	if a {
+		a = 4;
+		a += 1;
+		total += a;
+		a = null;
+		total += a; // error: '+=' cannot be used on 'u32' and '?u32'
+	}
+	a = 2;
+	total += a;
+	a = found(c);
+	return total + a; // error: '+' cannot be used on 'u32' and '?u32'
+}
+
+fn joined(c: b32) -> u32 {
+	let a: ?u32 = 1;
+	let b: ?u32 = 2;
+	if c {
+		b = null;
+	} else {
+		a = null;
+	}
+	return a + b; // error: '+' cannot be used on '?u32' and '?u32'
+}
+
+fn borrowed(c: b32) -> u32 {
+	let a = found(c);
+	let total: u32 = 0;
+	if a {
+		empty(&a);
+		total += a; // error: '+=' cannot be used on 'u32' and '?u32'
+	}
+	if a {
+		total += a;
+	}
+	let b: ?u32 = 3;
+	let r = &b;
+	if b {
+		total += b; // error: '+=' cannot be used on 'u32' and '?u32'
+	}
+	return total;
+}
+
+fn fields(c: b32) -> u32 {
+	let p: ?Pair = Pair { .x = 1, .y = 2 };
+	if c {
+		p = null;
+	}
+	if p {
+		p.x = 5;
+		return p.x + p.y;
+	}
+	return p.x; // error: '?Pair' has no fields
+}
+
+fn looped(c: b32) -> u32 {
+	let a: ?u32 = 3;
+	let b: ?u32 = 3;
+	let d: ?u32 = 3;
+	let total: u32 = 0;
+	for let i: u32 = 0; i < 4; i += 1 {
+		total += a;
+		total += b; // error: 'b' can be null here on a later pass of the loop
+		b = null;
+		if d {
+			total += d;
+		}
+		d = null;
+	}
+	for let at = found(c); at; at = found(at > 3) {
+		total += at;
+	}
+	for let i: u32 = 0; i < 4; i += 1 {
+		if !a {
+			break;
+		}
+		total += a;
+		a = found(c);
+	}
+	return total;
+}
+
+fn nested(c: b32) -> u32 {
+	let a: ?u32 = 3;
+	let total: u32 = 0;
+	for let i: u32 = 0; i < 4; i += 1 {
+		for let j: u32 = 0; j < 4; j += 1 {
+			total += a; // error: 'a' can be null here on a later pass of the loop
+		}
+		a = null;
+	}
+	return total;
+}

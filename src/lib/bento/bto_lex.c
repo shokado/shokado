@@ -113,6 +113,7 @@ static BTOTokenKind bto_lex_identifier(BTOLexer* lexer) {
 	case 'k': return bto_lex_keyword(text, KILL, EOF, EOF, EOF);
 	case 'l': return bto_lex_keyword(text, LET, EOF, EOF, EOF);
 	case 'm': return bto_lex_keyword(text, MODULE, EOF, EOF, EOF);
+	case 'n': return bto_lex_keyword(text, NULL, EOF, EOF, EOF);
 	case 'r': return bto_lex_keyword(text, RETURN, REQUIRES, EOF, EOF);
 	case 's': return bto_lex_keyword(text, STRUCT, SELF, SIMDGROUP, STORAGE);
 	case 't': return bto_lex_keyword(text, TYPE, THREAD, TRUE, EOF);

@@ -309,10 +309,13 @@ static void bto_build_declare_slot(BTOBuild* build, const BTOASTNode* node,
                                    const SKDIROperand* initial)
 {
 	const SKDIROperand pointer = bto_build_alloca(build, node->resolved);
-	const SKDIROperand value = initial
-		? *initial
-		: bto_build_value(build, SKD_IR_UNDEF, node->resolved, SKD_NULLPTR, 0);
+	SKDIROperand value = initial ? *initial : SKD_IR_NONE;
 	SKDUint32 found = 0;
+	if (!initial && node->resolved->kind == SKD_TYPE_KIND_OPTION) {
+		value = skd_ir_build_null(&build->builder, node->resolved);
+	} else if (!initial) {
+		value = bto_build_value(build, SKD_IR_UNDEF, node->resolved, SKD_NULLPTR, 0);
+	}
 	const SKDBool indexed = skd_set_find(skd_pointer, &build->indexed, node, &found);
 	const BTOBuildLocal kind = indexed ? BTO_BUILD_LOCAL_MEMORY : BTO_BUILD_LOCAL_SLOT;
 	bto_build_store(build, pointer, value);
@@ -769,7 +772,20 @@ static SKDIROperand bto_build_ident(BTOBuild* build, const BTOASTNode* node) {
 			? skd_ir_build_literal(&build->builder, type, *skd_slice_data(value->values))
 			: bto_build_load(build, bto_build_address(build, target, SKD_SPACE_CONSTANT));
 	}
-	return bto_build_use(build, var);
+	const SKDIROperand value = bto_build_use(build, var);
+	return target->resolved->kind == SKD_TYPE_KIND_OPTION && node->resolved != target->resolved
+		? skd_ir_build_convert(&build->builder, value, target->resolved, node->resolved)
+		: value;
+}
+
+// The type of a reference to 'type' in the space of the reference 'root'.
+static const SKDType* bto_build_reference(BTOBuild* build, const SKDType* type, SKDIROperand root) {
+	const SKDType* const space = skd_ir_builder_value_type(&build->builder, root.word);
+	const SKDType* parts[2] = { type, skd_type_space_of(space) };
+	const SKDType* reference = SKD_NULLPTR;
+	const SKDType ref = skd_type_compose(SKD_TYPE_KIND_REFERENCE, parts, 2);
+	skd_type_intern(&build->builder.module->types, build->ctx, ref, &reference);
+	return reference;
 }
 
 static SKDIROperand bto_build_place(BTOBuild* build, BTOASTNode* node) {
@@ -781,7 +797,13 @@ static SKDIROperand bto_build_place(BTOBuild* build, BTOASTNode* node) {
 	} else if (node->kind == BTO_AST_IDENT) {
 		const BTOASTNode* const decl = bto_ast_expr(node)->target;
 		const BTOBuildVariable* const var = bto_build_find_variable(build, decl);
-		if (var && var->kind != BTO_BUILD_LOCAL_VALUE) {
+		const SKDBool narrowed = decl->resolved->kind == SKD_TYPE_KIND_OPTION
+		                      && node->resolved != decl->resolved;
+		if (var && var->kind != BTO_BUILD_LOCAL_VALUE && narrowed) {
+			const SKDType* const reference = bto_build_reference(build, node->resolved, var->value);
+			return bto_build_binary(build, SKD_IR_ACCESS, reference, var->value,
+				bto_build_index(build, 0));
+		} else if (var && var->kind != BTO_BUILD_LOCAL_VALUE) {
 			return var->value;
 		} else if (!var && decl->kind == BTO_AST_CONST) {
 			return bto_build_address(build, decl, SKD_SPACE_CONSTANT);
@@ -789,12 +811,8 @@ static SKDIROperand bto_build_place(BTOBuild* build, BTOASTNode* node) {
 	} else if (node->kind == BTO_AST_INDEX || node->kind == BTO_AST_FIELD_EXPR) {
 		if (!bto_build_find_input(build, node, &pointer)) {
 			const SKDIROperand root = bto_build_place(build, bto_ast_child(node, 0));
-			const SKDType* parts[2] = { node->resolved, SKD_NULLPTR };
-			const SKDType* reference = SKD_NULLPTR;
+			const SKDType* const reference = bto_build_reference(build, node->resolved, root);
 			SKDIROperand operands[2] = { root, SKD_IR_NONE };
-			parts[1] = skd_type_space_of(skd_ir_builder_value_type(&build->builder, root.word));
-			const SKDType ref = skd_type_compose(SKD_TYPE_KIND_REFERENCE, parts, 2);
-			skd_type_intern(&build->builder.module->types, build->ctx, ref, &reference);
 			return bto_build_keyed(build, SKD_IR_ACCESS, reference, node, operands, 1);
 		} else if (bto_build_is_memory(build, pointer)) {
 			return bto_build_input(build, pointer);
@@ -1302,6 +1320,13 @@ static SKDIROperand bto_build_compound(BTOBuild* build, BTOASTNode* node) {
 	return matrix ? bto_build_matrix(build, type, start) : bto_build_construct(build, type, start);
 }
 
+static SKDIROperand bto_build_truth(BTOBuild* build, BTOASTNode* node, SKDBool logical) {
+	const SKDIROperand value = bto_build_expression(build, node);
+	return logical && node->resolved->kind == SKD_TYPE_KIND_OPTION
+		? skd_ir_build_convert(&build->builder, value, node->resolved, &SKD_TYPE_B32)
+		: value;
+}
+
 static SKDIROperand bto_build_unary_expression(BTOBuild* build, BTOASTNode* node) {
 	BTOASTNode* const operand = bto_ast_child(node, 0);
 	const BTOTokenKind token = bto_ast_op(node);
@@ -1312,8 +1337,9 @@ static SKDIROperand bto_build_unary_expression(BTOBuild* build, BTOASTNode* node
 	{
 		return bto_build_literal(build, operand, true);
 	}
-	const SKDIROperand value = bto_build_expression(build, operand);
-	const SKDType* const type = operand->resolved;
+	const SKDBool logical = token == BTO_TOKEN_LNOT;
+	const SKDIROperand value = bto_build_truth(build, operand, logical);
+	const SKDType* const type = logical ? node->resolved : operand->resolved;
 	if ((token == BTO_TOKEN_ANY || token == BTO_TOKEN_ALL) && type->kind == SKD_TYPE_KIND_SCALAR) {
 		return value;
 	}
@@ -1348,7 +1374,8 @@ static SKDIROperand bto_build_conditional(BTOBuild* build, BTOASTNode* node) {
 static SKDIROperand bto_build_binary_expression(BTOBuild* build, BTOASTNode* node) {
 	BTOASTNode* const left = bto_ast_child(node, 0);
 	BTOASTNode* const right = bto_ast_child(node, 1);
-	const SKDIROperand lhs = bto_build_expression(build, left);
+	const SKDBool logical = bto_parse_is(bto_ast_op(node), BTO_TOKEN_FLAG_LOGICAL);
+	const SKDIROperand lhs = bto_build_truth(build, left, logical);
 	if (node->op == BTO_TOKEN_POW) {
 		const SKDUint32 power = (SKDUint32)*skd_slice_data(right->constant->values);
 		const SKDIROperand exponent = skd_ir_literal(power);
@@ -1356,10 +1383,12 @@ static SKDIROperand bto_build_binary_expression(BTOBuild* build, BTOASTNode* nod
 		const SKDIROpcode opcode = skd_ir_pick(SKD_OPERATOR_POW, kind, 2);
 		return bto_build_binary(build, opcode, node->resolved, lhs, exponent);
 	}
-	const SKDIROperand rhs = bto_build_expression(build, right);
+	const SKDIROperand rhs = bto_build_truth(build, right, logical);
 	const BTOTokenKind op = bto_ast_op(node);
-	return bto_build_operation(build, bto_token_row(op)->op, node->resolved, left->resolved,
-		right->resolved, lhs, rhs);
+	const SKDType* const lhs_type = logical ? node->resolved : left->resolved;
+	const SKDType* const rhs_type = logical ? node->resolved : right->resolved;
+	return bto_build_operation(build, bto_token_row(op)->op, node->resolved, lhs_type, rhs_type,
+		lhs, rhs);
 }
 
 static SKDIROperand bto_build_pack(BTOBuild* build, const BTOASTNode* node) {
@@ -1407,7 +1436,7 @@ static SKDIROperand bto_build_cast(BTOBuild* build, BTOASTNode* node) {
 	return skd_ir_build_convert(&build->builder, value, operand->resolved, node->resolved);
 }
 
-static SKDIROperand bto_build_expression(BTOBuild* build, BTOASTNode* node) {
+static SKDIROperand bto_build_unwrapped(BTOBuild* build, BTOASTNode* node) {
 	if (node->constant && node->kind != BTO_AST_IDENT) {
 		const SKDUint64* const values = skd_slice_data(node->constant->values);
 		SKDLength at = 0;
@@ -1434,7 +1463,9 @@ static SKDIROperand bto_build_expression(BTOBuild* build, BTOASTNode* node) {
 		return value;
 	}
 	case BTO_AST_LITERAL:
-		return bto_build_literal(build, node, false);
+		return node->op == BTO_TOKEN_NULL
+			? skd_ir_build_null(&build->builder, node->resolved)
+			: bto_build_literal(build, node, false);
 	default:
 		if (bto_ast_is_texel(node) || bto_ast_is_sample(node)) {
 			return bto_build_texel(build, node, SKD_IR_NONE);
@@ -1443,6 +1474,17 @@ static SKDIROperand bto_build_expression(BTOBuild* build, BTOASTNode* node) {
 		}
 		return bto_build_member(build, node);
 	}
+}
+
+static SKDIROperand bto_build_expression(BTOBuild* build, BTOASTNode* node) {
+	SKDIRBuilder* const builder = &build->builder;
+	const SKDIROperand value = bto_build_unwrapped(build, node);
+	const SKDType* option = node->resolved;
+	if (!node->wrapped) {
+		return value;
+	}
+	skd_type_intern_option(&builder->module->types, build->ctx, node->resolved, &option);
+	return skd_ir_build_convert(builder, value, node->resolved, option);
 }
 
 // v.zx = w -> v = insert(insert(v, w.x, 2), w.y, 0)

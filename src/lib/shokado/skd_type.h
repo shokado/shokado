@@ -426,6 +426,8 @@ SKD_API SKDType skd_type_void(void);
 SKD_API SKDType skd_type_scalar(SKDScalarKind kind, SKDUint32 bits);
 SKD_API SKDType skd_type_space(SKDSpace space);
 SKD_API SKDType skd_type_compose(SKDTypeKind kind, const SKDType** parts, SKDLength count);
+// Compose the option of parts[0]. parts[1] must be b32.
+SKD_API SKDType skd_type_option(const SKDType** parts);
 SKD_API void skd_type_sequential(SKDSequentialType* seq, SKDTypeKind kind, const SKDType* elem,
                                  SKDUint64 count);
 SKD_API SKDType skd_type_param(SKDString name, SKDUint32 index, SKDBound bound);
@@ -471,6 +473,8 @@ SKD_API SKDBool skd_type_intern_matrix(SKDTypeTable* table, SKDContext* ctx, SKD
 SKD_API SKDBool skd_type_intern_reference(SKDTypeTable* table, SKDContext* ctx,
                                           const SKDType* target, SKDSpace space,
                                           const SKDType** type);
+SKD_API SKDBool skd_type_intern_option(SKDTypeTable* table, SKDContext* ctx, const SKDType* payload,
+                                       const SKDType** type);
 SKD_API void skd_type_cloner_init(SKDTypeCloner* cloner, SKDContext* ctx, SKDTypeTable* table);
 SKD_API void skd_type_cloner_fini(SKDTypeCloner* cloner);
 SKD_API void skd_type_clone(SKDTypeCloner* cloner, SKDString prefix, const SKDType* source,
@@ -587,8 +591,21 @@ SKD_INLINE const SKDType* skd_type_nonref(const SKDType* type) {
 	return type && type->kind == SKD_TYPE_KIND_REFERENCE ? *skd_slice_data(type->parts) : type;
 }
 
+// Handles have an empty pattern of their own. An option of a handle is the handle itself.
+SKD_INLINE SKDBool skd_type_is_free_option(const SKDType* type) {
+	return type->kind == SKD_TYPE_KIND_OPTION && skd_slice_length(type->parts) == 1;
+}
+
+// Records are structs and options of values with no empty pattern. Their fields have fixed indices
+// and offsets.
+SKD_INLINE SKDBool skd_type_is_record(const SKDType* type) {
+	return type->kind == SKD_TYPE_KIND_STRUCT
+	    || (type->kind == SKD_TYPE_KIND_OPTION && skd_slice_length(type->parts) == 2);
+}
+
 SKD_INLINE const SKDType* skd_type_underlying(const SKDType* type) {
 	return type->kind == SKD_TYPE_KIND_ENUM || type->kind == SKD_TYPE_KIND_DOMAIN
+	    || skd_type_is_free_option(type)
 		? *skd_slice_data(type->parts)
 		: type;
 }
@@ -646,9 +663,12 @@ SKD_INLINE SKDUint64 skd_layout_stride(const SKDType* type) {
 }
 
 SKD_INLINE SKDUint64 skd_layout_offset(const SKDType* type, SKDLength index) {
-	return type->kind == SKD_TYPE_KIND_STRUCT
-		? type->as.structure.offsets[index]
-		: index * skd_layout_stride(type);
+	if (type->kind == SKD_TYPE_KIND_STRUCT) {
+		return type->as.structure.offsets[index];
+	} else if (type->kind == SKD_TYPE_KIND_OPTION) {
+		return index == 0 ? 0 : SKD_ALIGN((*skd_slice_data(type->parts))->size, 4);
+	}
+	return index * skd_layout_stride(type);
 }
 
 SKD_EXTERN_C_END

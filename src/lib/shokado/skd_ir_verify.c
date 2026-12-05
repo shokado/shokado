@@ -1066,6 +1066,8 @@ static SKDBool skd_ir_verify_kind(const SKDType* type) {
 		    && (arity >= 64 || type->as.signature.consts >> arity == 0);
 	}
 	case SKD_TYPE_KIND_TUPLE: return n <= SKD_IR_LIMIT;
+	case SKD_TYPE_KIND_OPTION:
+		return skd_type_is_handle(p[0]) ? n == 1 : n == 2 && p[1] == &SKD_TYPE_B32;
 	case SKD_TYPE_KIND_IMAGE: {
 		const SKDImageType* const image = &type->as.image;
 		const SKDImageDimension dimension = skd_type_dimension_row(image->dimensions);

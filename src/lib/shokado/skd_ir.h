@@ -1113,6 +1113,7 @@ SKD_API SKDIROperand skd_ir_build_number(SKDIRBuilder* builder, const SKDType* t
                                          SKDSint64 number);
 SKD_API SKDIROperand skd_ir_build_convert(SKDIRBuilder* builder, SKDIROperand value,
                                           const SKDType* from, const SKDType* to);
+SKD_API SKDIROperand skd_ir_build_null(SKDIRBuilder* builder, const SKDType* type);
 SKD_API SKDIRInst* skd_ir_build_template_call(SKDIRBuilder* builder, SKDUint32 template_id,
                                               const SKDType* callee, const SKDIROperand* operands,
                                               SKDUint32 count, const SKDType* const* types,

@@ -792,7 +792,7 @@ static SKDUint32 skd_spirv_type(SKDSPIRV* spirv, const SKDType* type, SKDSPIRVLa
 		return skd_spirv_intern_type(spirv, SKD_SPV_OP_TYPE_MATRIX, words, 2);
 	} else if (type->kind == SKD_TYPE_KIND_ARRAY || type->kind == SKD_TYPE_KIND_TABLE) {
 		return skd_spirv_array(spirv, type, layout);
-	} else if (type->kind == SKD_TYPE_KIND_STRUCT) {
+	} else if (skd_type_is_record(type)) {
 		return skd_spirv_struct(spirv, type, layout);
 	} else if (type->kind == SKD_TYPE_KIND_TUPLE) {
 		return skd_spirv_tuple(spirv, type->parts);

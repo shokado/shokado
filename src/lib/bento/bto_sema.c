@@ -76,6 +76,7 @@ typedef enum BTOSemaType BTOSemaType;
 
 #define BTO_SEMA_SELECTOR (1u << 4)
 #define BTO_SEMA_OVERLOAD (1u << 5)
+#define BTO_SEMA_NULL     (1u << 6)
 
 static const SKDUint32 BTO_SEMA_LEAST[] = { 32, 8, 8, 16 };
 
@@ -235,10 +236,16 @@ struct BTOSemaWalk {
 };
 
 typedef struct BTOSemaBody BTOSemaBody;
+typedef struct BTOSemaLoop  BTOSemaLoop;
+typedef struct BTOSemaHeadRead BTOSemaHeadRead;
+typedef struct BTOSemaFacts BTOSemaFacts;
+typedef const SKDType* (*BTOSemaClause)(BTOSema* sema, BTOASTNode* node, SKDBool negate,
+                                        SKDBool complain);
 
 enum BTOSemaFlag {
 	BTO_SEMA_UNSIZED   = 1u << 0,
 	BTO_SEMA_PLACE     = 1u << 1,
+	BTO_SEMA_AS_OPTION     = 1u << 2,
 	BTO_SEMA_PRIMITIVE = 1u << 3,
 	BTO_SEMA_SAMPLE    = 1u << 4,
 	BTO_SEMA_BODIED    = 1u << 5,
@@ -246,6 +253,27 @@ enum BTOSemaFlag {
 	BTO_SEMA_SIGNATURE   = 1u << 7,
 	BTO_SEMA_DIVERGENT_EXIT    = 1u << 8,
 	BTO_SEMA_DIVERGENT_BREAK   = 1u << 9
+};
+
+struct BTOSemaLoop {
+	SKDBitset head;          // backed by a scratch arena of the context
+	SKDBitset exits;         // backed by a scratch arena of the context
+	SKDBitset continues;     // backed by a scratch arena of the context
+	SKDLength first_read_id; // first of BTOSema::head_reads recorded in the loop
+};
+
+// Read of an option as its value that depends on the facts at the head of a loop.
+struct BTOSemaHeadRead {
+	const BTOASTNode* node;
+	SKDUint32         id;
+};
+
+// Facts of the body being checked about its options. 'bits' has two bits for each option, at twice
+// its id. The first is set where the option may be empty. The second is set where its value depends
+// on the head of the enclosing loop.
+struct BTOSemaFacts {
+	SKDMap(const BTOASTNode*, SKDUint32) ids_by_decl; // backed by a scratch arena of the context
+	SKDBitset                            bits;        // backed by a scratch arena of the context
 };
 
 struct BTOSemaBody {
@@ -288,6 +316,7 @@ struct BTOSemaLink {
 };
 
 #define BTO_SEMA_NO_LINK 0xffffffffu
+#define BTO_SEMA_NO_OPTION 0xffffffffu
 
 struct BTOSema {
 	SKDContext*                             ctx;
@@ -312,6 +341,9 @@ struct BTOSema {
 	SKDVec(BTOSemaVar*)                     vars;
 	SKDVec(BTOSemaLink)                     links;
 	SKDVec(BTOSemaImmediate)                immediates;
+	BTOSemaFacts                            facts;
+	SKDVec(BTOSemaLoop*)                    frames;      // loops around the point being checked, innermost last
+	SKDVec(BTOSemaHeadRead)                 head_reads;
 	SKDLength                               n_vars;
 	SKDMap(const BTOASTNode*, BTOAffine)    forms;
 	BTOAffineSpace                          affine;
@@ -341,6 +373,7 @@ static const SKDType* bto_sema_function_value(BTOSema* sema, BTOASTNode* node, B
                                               const SKDType* want);
 
 static void bto_sema_check_signature(BTOSema* sema, SKDLength index);
+static void bto_sema_assume_condition(BTOSema* sema, BTOASTNode* condition, SKDBool negate);
 static const SKDType* bto_sema_slot(const SKDType* want, SKDLength slot);
 static SKDLength bto_sema_contexts(BTOSema* sema, BTOASTNode* with, SKDIRStage stage,
                                    SKDBool constant, const SKDType** types);
@@ -654,6 +687,10 @@ static SKDBool bto_sema_fits(const BTOASTNode* literal, const SKDType* type, SKD
 	const SKDUint32 kinds = skd_type_kinds(type);
 	if (literal->op == BTO_TOKEN_TRUE || literal->op == BTO_TOKEN_FALSE) {
 		return bto_sema_scalar_like(type, SKD_KINDS_BOOL);
+	} else if (literal->op == BTO_TOKEN_NULL) {
+		return type->kind == SKD_TYPE_KIND_OPTION;
+	} else if (type->kind == SKD_TYPE_KIND_OPTION) {
+		return bto_sema_fits(literal, skd_type_member(type, 0), negative);
 	} else if (type->kind == SKD_TYPE_KIND_DOMAIN) {
 		return bto_sema_fits(literal, skd_type_underlying(type), negative);
 	} else if (literal->kind == BTO_AST_UNARY) {
@@ -694,7 +731,9 @@ SKD_NOINLINE static const SKDType* bto_sema_report_literal(BTOSema* sema, BTOAST
 	const BTOASTNode* const number = negated ? bto_ast_child(literal, 0) : literal;
 	const SKDString sign = negated ? SKD_STRING("-") : SKD_STRING("");
 	const SKDString text = bto_ast_text(number);
-	if (number->op != BTO_TOKEN_LIT_INT) {
+	if (number->op == BTO_TOKEN_NULL) {
+		return bto_sema_error(sema, literal, "expected '{}' but found 'null'", type);
+	} else if (number->op != BTO_TOKEN_LIT_INT) {
 		const SKDString found = number->op == BTO_TOKEN_LIT_FLOAT
 			? BTO_SEMA_LITERALS[SKD_SCALAR_KIND_FLOAT]
 			: BTO_SEMA_LITERALS[SKD_SCALAR_KIND_BOOL];
@@ -853,6 +892,10 @@ static const BTOASTNode* bto_sema_var_node(const BTOSema* sema, const BTOSemaVar
 
 SKD_NOINLINE static const SKDType* bto_sema_report_ambiguous(BTOSema* sema, BTOSemaVar* var) {
 	const BTOASTNode* const first = bto_sema_var_node(sema, var);
+	if (var->kinds & BTO_SEMA_NULL) {
+		return bto_sema_error_help(sema, first, "write the option's type, as in 'let x: ?u32 = null'",
+			"the type of 'null' cannot be inferred");
+	}
 	const SKDString name = bto_ast_ref(first)->name;
 	return var->kinds & BTO_SEMA_OVERLOAD
 		? bto_sema_error_help(sema, first, "give it a function type to pick one",
@@ -872,7 +915,8 @@ static const SKDType* bto_sema_default_var(BTOSema* sema, const SKDType* type) {
 
 static SKDBool bto_sema_allows(const BTOSemaVar* var, const SKDType* type) {
 	const SKDUint32 overload = type->kind == SKD_TYPE_KIND_SIGNATURE ? BTO_SEMA_OVERLOAD : 0;
-	const SKDUint32 kinds = type->kind == SKD_TYPE_KIND_ENUM ? BTO_SEMA_SELECTOR : overload;
+	const SKDUint32 null = type->kind == SKD_TYPE_KIND_OPTION ? BTO_SEMA_NULL : overload;
+	const SKDUint32 kinds = type->kind == SKD_TYPE_KIND_ENUM ? BTO_SEMA_SELECTOR : null;
 	return kinds != 0
 		? (var->kinds & kinds) != 0
 		: skd_type_scalar_part(type) == type && (var->kinds & skd_type_kinds(type)) != 0;
@@ -966,8 +1010,12 @@ static const SKDType* bto_sema_check(BTOSema* sema, BTOASTNode* node, const SKDT
 		return bto_sema_domain_value(sema, node, want);
 	}
 	const SKDType* const unified = bto_sema_unify(sema, want, have);
+	const SKDBool option = want->kind == SKD_TYPE_KIND_OPTION;
 	if (unified) {
 		return unified;
+	} else if (option && bto_sema_unify(sema, skd_type_member(want, 0), have)) {
+		node->wrapped = true;
+		return want;
 	} else if (bto_sema_var(sema, have) && bto_sema_is_literal(node)) {
 		return bto_sema_literal(sema, node, want);
 	} else if (bto_sema_var(sema, have) && node->kind == BTO_AST_SELECTOR) {
@@ -1133,17 +1181,44 @@ static const SKDType* bto_sema_add(BTOSema* sema, SKDLength scope, BTOSemaSymbol
 	return sema->types[BTO_SEMA_TYPE_VOID];
 }
 
+// Return the id in the facts of the option declared by 'node' or referred to by it, or
+// BTO_SEMA_NO_OPTION.
+static SKDUint32 bto_sema_option_id(const BTOSema* sema, const BTOASTNode* node) {
+	const BTOASTNode* const decl = node->kind == BTO_AST_IDENT ? bto_ast_expr(node)->target : node;
+	SKDUint32 found = 0;
+	return skd_map_find(skd_pointer, &sema->facts.ids_by_decl, decl, &found)
+		? sema->facts.ids_by_decl.values[found]
+		: BTO_SEMA_NO_OPTION;
+}
+
+// Set whether option 'id' has a value here. The fact does not depend on a loop.
+static void bto_sema_record_option(BTOSema* sema, SKDUint32 id, SKDBool valued) {
+	if (id == BTO_SEMA_NO_OPTION) {
+		return;
+	} else if (valued) {
+		skd_bitset_clear_range(&sema->facts.bits, 2 * id, 2);
+	} else {
+		skd_bitset_mark(&sema->facts.bits, 2 * id);
+	}
+}
+
 static const SKDType* bto_sema_declare(BTOSema* sema, BTOSemaKind kind, BTOASTNode* node,
                                        const SKDType* type)
 {
 	const SKDString name = bto_ast_ref(node)->name;
 	const BTOSemaState state = type ? BTO_SEMA_RESOLVED : BTO_SEMA_UNRESOLVED;
 	const BTOSemaSymbol symbol = { kind, state, name, node, type };
+	SKDBitset* const bits = &sema->facts.bits;
 	// A name left empty by a parse error is not declared.
 	if (skd_string_length(name) == 0) {
 		return sema->types[BTO_SEMA_TYPE_VOID];
 	} else if (!sema->importing && skd_string_index(name, ':') < skd_string_length(name)) {
 		return bto_sema_error(sema, node, "a declared name can't be qualified");
+	} else if (kind == BTO_SEMA_VALUE && type->kind == SKD_TYPE_KIND_OPTION) {
+		const SKDUint32 id = (SKDUint32)(bits->size / 2);
+		skd_bitset_resize(sema->ctx, bits, bits->size + 2);
+		skd_map_insert(sema->ctx, skd_pointer, &sema->facts.ids_by_decl, node, id);
+		bto_sema_record_option(sema, id, false);
 	}
 	return bto_sema_add(sema, skd_vec_length(sema->scopes) - 1, symbol, node, false);
 }
@@ -1684,9 +1759,8 @@ SKD_NOINLINE static SKDUint8 bto_sema_derive_constancy(const BTOASTNode* node) {
 		known = known && (i < first || (bits & (BTO_SEMA_CONST_NOW | BTO_SEMA_INSTANCED)) != 0);
 	}
 	switch (node->kind) {
-	case BTO_AST_LITERAL: case BTO_AST_SELECTOR:
-	case BTO_AST_POISON_EXPR:
-		return every | instanced;
+	case BTO_AST_LITERAL: case BTO_AST_SELECTOR: case BTO_AST_POISON_EXPR:
+		return node->op == BTO_TOKEN_NULL && node->kind == BTO_AST_LITERAL ? 0 : every | instanced;
 	case BTO_AST_INSTANCE: case BTO_AST_PLACEHOLDER:
 		return BTO_SEMA_CONST_SYNTAX | BTO_SEMA_CONST_NOW | instanced;
 	case BTO_AST_KEY_VALUE: return (bto_sema_constancy(bto_ast_child(node, 1)) & every) | instanced;
@@ -2204,6 +2278,19 @@ SKD_NOINLINE static const SKDType* bto_sema_ref_type(BTOSema* sema, BTOASTNode* 
 	return bto_sema_reference_type(sema, ref->resolved, space);
 }
 
+SKD_NOINLINE static const SKDType* bto_sema_option_type(BTOSema* sema, BTOASTNode* node) {
+	BTOASTNode* const written = bto_ast_child(node, 0);
+	const SKDType* parts[2] = { bto_sema_plain_type(sema, written), &SKD_TYPE_B32 };
+	if (!bto_sema_ok(parts[0])) {
+		return parts[0];
+	} else if (parts[0]->kind == SKD_TYPE_KIND_REFERENCE) {
+		return bto_sema_error(sema, written, "options cannot contain references yet");
+	} else if (!(SKD_TYPE_KINDS[SKD_TYPE_KIND_OPTION].first >> parts[0]->kind & 1u)) {
+		return bto_sema_error(sema, written, "options cannot contain '{}'", parts[0]);
+	}
+	return bto_sema_intern(sema, skd_type_option(parts));
+}
+
 SKD_NOINLINE static const SKDType* bto_sema_signature_type(BTOSema* sema, BTOASTNode* node) {
 	const SKDLength count = bto_ast_param_count(node);
 	const BTOASTNode* const with = bto_ast_with(node);
@@ -2252,6 +2339,8 @@ static const SKDType* bto_sema_type_of(BTOSema* sema, BTOASTNode* node, SKDBool 
 		return bto_sema_tuple_type(sema, node);
 	} else if (node->kind == BTO_AST_TYPE_REF) {
 		return bto_sema_ref_type(sema, node);
+	} else if (node->kind == BTO_AST_TYPE_OPTION) {
+		return bto_sema_option_type(sema, node);
 	} else if (node->kind == BTO_AST_TYPE_FUNCTION) {
 		return bto_sema_signature_type(sema, node);
 	} else if (node->kind == BTO_AST_POISON_TYPE) {
@@ -3109,11 +3198,12 @@ static const SKDType* bto_sema_match_args(BTOSema* sema, const BTOSemaCall* c, S
 		const SKDType* const param = skd_slice_load(params, i);
 		const SKDType* const have = bto_sema_substitute(sema, c->types[i]);
 		const SKDBool untyped = bto_sema_var(sema, have);
-		const SKDBool fits = untyped ? bto_sema_can_bind(sema, have, param) : have == param;
+		const SKDBool wraps = param->kind == SKD_TYPE_KIND_OPTION && skd_type_member(param, 0) == have;
+		const SKDBool fits = untyped ? bto_sema_can_bind(sema, have, param) : have == param || wraps;
 		const SKDType* type = SKD_NULLPTR;
 		if (!complain) {
 			type = fits ? param : &SKD_TYPE_POISON;
-		} else if (untyped) {
+		} else if (untyped || wraps) {
 			type = bto_sema_check(sema, arg, param, have);
 		} else {
 			type = fits ? param : bto_sema_report_mismatch(sema, arg, param, have);
@@ -3619,8 +3709,8 @@ static BTOSemaTrace bto_sema_store_path(BTOSema* sema, const BTOSemaPath* path) 
 	return trace;
 }
 
-static void bto_sema_record_trace(BTOSema* sema, const BTOASTNode* binding, const BTOASTNode* value,
-                                  SKDLength idx)
+static BTOSemaTrace bto_sema_record_trace(BTOSema* sema, const BTOASTNode* binding,
+                                          const BTOASTNode* value, SKDLength idx)
 {
 	BTOSemaPath path = { SKD_NULLPTR, { { { 0, false } }, 0 } };
 	bto_sema_trace_path(sema, value, &path);
@@ -3629,6 +3719,17 @@ static void bto_sema_record_trace(BTOSema* sema, const BTOASTNode* binding, cons
 	}
 	const BTOSemaTrace trace = bto_sema_store_path(sema, &path);
 	skd_map_insert(sema->ctx, skd_pointer, &sema->traces, binding, trace);
+	return trace;
+}
+
+// Stop following an option once a reference to it is bound. The option can be emptied through the
+// reference at any time.
+static void bto_sema_pin(BTOSema* sema, BTOSemaTrace trace) {
+	SKDUint32 found = 0;
+	if (skd_map_find(skd_pointer, &sema->facts.ids_by_decl, trace.base, &found)) {
+		bto_sema_record_option(sema, sema->facts.ids_by_decl.values[found], false);
+		sema->facts.ids_by_decl.values[found] = BTO_SEMA_NO_OPTION;
+	}
 }
 
 static SKDBool bto_sema_overlap(const BTOSemaPath* a, const BTOSemaPath* b) {
@@ -6154,18 +6255,26 @@ static const SKDType* bto_sema_lane_read(BTOSema* sema, const BTOASTNode* node,
 	return read;
 }
 
+// Check an operand of an operator. An option used with a logical operator is tested for a value.
+static const SKDType* bto_sema_operand(BTOSema* sema, BTOASTNode* node, SKDBool logical) {
+	bto_sema_mark(sema, BTO_SEMA_AS_OPTION, logical);
+	const SKDType* const type = bto_sema_expression(sema, node, SKD_NULLPTR);
+	return logical && type->kind == SKD_TYPE_KIND_OPTION ? sema->types[BTO_SEMA_TYPE_B32] : type;
+}
+
 SKD_NOINLINE static const SKDType* bto_sema_binary(BTOSema* sema, BTOASTNode* node) {
 	const BTOTokenKind op = bto_ast_op(node);
+	const SKDBool logical = bto_parse_is(op, BTO_TOKEN_FLAG_LOGICAL);
 	BTOASTNode* const left = bto_ast_child(node, 0);
 	BTOASTNode* const right = bto_ast_child(node, 1);
-	const SKDType* lhs = bto_sema_expression(sema, left, SKD_NULLPTR);
+	const SKDType* lhs = bto_sema_operand(sema, left, logical);
 	if (op == BTO_TOKEN_POW) {
 		const SKDType* const exponent = bto_sema_exponent(sema, node, lhs, right);
 		return bto_sema_join(exponent, bto_sema_substitute(sema, lhs));
 	} else if (op == BTO_TOKEN_AT) {
 		return bto_sema_lane_read(sema, node, lhs, right);
 	}
-	const SKDType* rhs = bto_sema_expression(sema, right, SKD_NULLPTR);
+	const SKDType* rhs = bto_sema_operand(sema, right, logical);
 	bto_sema_unify_operands(sema, left, right, &lhs, &rhs);
 	const SKDType* const result = bto_sema_operator_result(sema, op, lhs, rhs);
 	if (!result && !bto_sema_ok(bto_sema_join(lhs, rhs))) {
@@ -6186,7 +6295,7 @@ SKD_NOINLINE static const SKDType* bto_sema_unary(BTOSema* sema, BTOASTNode* nod
 	if (bto_sema_is_literal(node)) {
 		return bto_sema_new_var(sema, node, SKD_KINDS_NUMBER, sema->types[BTO_SEMA_TYPE_I32]);
 	}
-	const SKDType* value = bto_sema_expression(sema, operand, SKD_NULLPTR);
+	const SKDType* value = bto_sema_operand(sema, operand, op == BTO_TOKEN_LNOT);
 	const SKDUint32 kinds = bto_sema_operands(op);
 	if (bto_sema_var(sema, value) && op != BTO_TOKEN_ANY && op != BTO_TOKEN_ALL) {
 		const SKDType* const narrowed = bto_sema_constrain(sema, value, kinds);
@@ -6203,7 +6312,7 @@ SKD_NOINLINE static const SKDType* bto_sema_unary(BTOSema* sema, BTOASTNode* nod
 }
 
 static const SKDType* bto_sema_check_bool(BTOSema* sema, BTOASTNode* node, const SKDType* type) {
-	return bto_sema_scalar_like(type, SKD_KINDS_BOOL)
+	return bto_sema_scalar_like(type, SKD_KINDS_BOOL) || type->kind == SKD_TYPE_KIND_OPTION
 		? type
 		: bto_sema_report_mismatch(sema, node, sema->types[BTO_SEMA_TYPE_B32], type);
 }
@@ -6212,6 +6321,7 @@ SKD_NOINLINE static const SKDType* bto_sema_conditional(BTOSema* sema, BTOASTNod
                                                         const SKDType* want)
 {
 	BTOASTNode* const* const parts = skd_slice_data(bto_ast_children(node));
+	bto_sema_mark(sema, BTO_SEMA_AS_OPTION, true);
 	const SKDType* const test = bto_sema_value(sema, parts[0], SKD_NULLPTR);
 	const SKDUint8 outer = sema->body.scope;
 	sema->body.scope = SKD_IR_SCOPE_THREAD;
@@ -6526,8 +6636,10 @@ SKD_NOINLINE static const SKDType* bto_sema_receiver(BTOSema* sema, BTOASTNode* 
 
 SKD_NOINLINE static const SKDType* bto_sema_ref(BTOSema* sema, BTOASTNode* node) {
 	BTOASTNode* const place = bto_ast_child(node, 0);
-	bto_sema_mark(sema, BTO_SEMA_PLACE, true);
+	bto_sema_mark(sema, BTO_SEMA_PLACE | BTO_SEMA_AS_OPTION, true);
 	const SKDType* const have = bto_sema_value(sema, place, SKD_NULLPTR);
+	// The option can be emptied through the reference.
+	bto_sema_record_option(sema, bto_sema_option_id(sema, place), false);
 	const SKDType* const target = bto_sema_check_whole(sema, place, have);
 	return bto_sema_ok(target) ? bto_sema_refer(sema, node, place, target, true) : target;
 }
@@ -6549,6 +6661,8 @@ static const SKDType* bto_sema_expression_kind(BTOSema* sema, BTOASTNode* node, 
 			return bto_sema_new_var(sema, node, SKD_KINDS_NUMBER, sema->types[BTO_SEMA_TYPE_I32]);
 		} else if (node->op == BTO_TOKEN_LIT_FLOAT) {
 			return bto_sema_new_var(sema, node, SKD_KINDS_FLOAT, sema->types[BTO_SEMA_TYPE_F32]);
+		} else if (node->op == BTO_TOKEN_NULL) {
+			return bto_sema_new_var(sema, node, BTO_SEMA_NULL, SKD_NULLPTR);
 		}
 		return bto_sema_new_var(sema, node, SKD_KINDS_BOOL, sema->types[BTO_SEMA_TYPE_B32]);
 	case BTO_AST_IDENT: return bto_sema_ident(sema, node, want);
@@ -6590,23 +6704,41 @@ SKD_NOINLINE static const SKDType* bto_sema_check_expression(BTOSema* sema, BTOA
 		return bto_sema_error_help(sema, node, "index it or refer to it with '&'",
 			"an unsized array cannot be copied");
 	} else if (want && want != have) {
-		return bto_sema_annotate(sema, node, bto_sema_check(sema, node, want, have));
+		const SKDType* const checked = bto_sema_check(sema, node, want, have);
+		return node->wrapped ? checked : bto_sema_annotate(sema, node, checked);
 	} else if (!bto_sema_ok(bto_sema_limit(sema, node, have))) {
 		return bto_sema_annotate(sema, node, &SKD_TYPE_POISON);
 	}
 	return have;
 }
 
+// Read an option by name as its value where it has one here. Reads that depend on the head of a
+// loop are checked at the end of the loop.
+static const SKDType* bto_sema_narrow(BTOSema* sema, BTOASTNode* node, const SKDType* type) {
+	const SKDUint32 id = node->kind == BTO_AST_IDENT && type->kind == SKD_TYPE_KIND_OPTION
+		? bto_sema_option_id(sema, node)
+		: BTO_SEMA_NO_OPTION;
+	if (id == BTO_SEMA_NO_OPTION || skd_bitset_test(&sema->facts.bits, 2 * id)) {
+		return type;
+	} else if (skd_bitset_test(&sema->facts.bits, 2 * id + 1)) {
+		const BTOSemaHeadRead read = { node, id };
+		skd_vec_push(sema->ctx, sema->head_reads, read);
+	}
+	return skd_type_member(type, 0);
+}
+
 static const SKDType* bto_sema_expression(BTOSema* sema, BTOASTNode* node, const SKDType* want) {
 	const SKDBool place = bto_sema_has(sema, BTO_SEMA_PLACE);
-	// The place flag applies to this node and not to the children.
-	bto_sema_mark(sema, BTO_SEMA_PLACE, false);
+	const SKDBool as_option = bto_sema_has(sema, BTO_SEMA_AS_OPTION);
+	// The place and option flags apply to this node and not to the children.
+	bto_sema_mark(sema, BTO_SEMA_PLACE | BTO_SEMA_AS_OPTION, false);
 	if (want && !bto_sema_ok(want)) {
 		return bto_sema_annotate(sema, node, want);
 	} else if (!bto_sema_nest(sema, node)) {
 		return node->resolved;
 	}
-	const SKDType* const type = bto_sema_expression_kind(sema, node, want);
+	const SKDType* const kind = bto_sema_expression_kind(sema, node, want);
+	const SKDType* const type = as_option ? kind : bto_sema_narrow(sema, node, kind);
 	sema->depth--;
 	const SKDType* const checked = bto_sema_check_expression(sema, node, want, type, place);
 	node->constancy = (SKDUint8)(bto_sema_derive_constancy(node) | BTO_SEMA_DERIVED);
@@ -6989,6 +7121,7 @@ SKD_NOINLINE static const SKDType* bto_sema_const(BTOSema* sema, BTOASTNode* nod
 SKD_NOINLINE static const SKDType* bto_sema_assign(BTOSema* sema, BTOASTNode* node) {
 	BTOASTNode* const target = bto_ast_child(node, 0);
 	BTOASTNode* const source = bto_ast_child(node, 1);
+	bto_sema_mark(sema, BTO_SEMA_AS_OPTION, node->op == BTO_TOKEN_ASSIGN);
 	const SKDType* const type = bto_sema_value(sema, target, SKD_NULLPTR);
 	const SKDBool ident = target->kind == BTO_AST_IDENT;
 	if (!bto_sema_ok(type)) {
@@ -7027,7 +7160,9 @@ SKD_NOINLINE static const SKDType* bto_sema_assign(BTOSema* sema, BTOASTNode* no
 			: SKD_STRING("constant memory can only be read");
 		return bto_sema_error(sema, target, "{}", message);
 	} else if (node->op == BTO_TOKEN_ASSIGN) {
-		return bto_sema_value(sema, source, type);
+		const SKDType* const value = bto_sema_value(sema, source, type);
+		bto_sema_record_option(sema, bto_sema_option_id(sema, target), source->wrapped);
+		return value;
 	} else if (node->op == BTO_TOKEN_POW) {
 		return bto_sema_exponent(sema, node, type, source);
 	} else if (node->op == BTO_TOKEN_AT) {
@@ -7100,7 +7235,7 @@ static const SKDType* bto_sema_let_value(BTOSema* sema, BTOASTNode* node, const 
 	bto_sema_annotate(sema, binding, type);
 	// Record the value a reference or handle is bound to for the overlap and sampler checks.
 	if (bto_sema_is_reference_or_handle(type)) {
-		bto_sema_record_trace(sema, binding, value, 0);
+		bto_sema_pin(sema, bto_sema_record_trace(sema, binding, value, 0));
 	}
 	return type;
 }
@@ -7398,6 +7533,9 @@ SKD_NOINLINE static void bto_sema_let(BTOSema* sema, BTOASTNode* node) {
 		bto_sema_record_trace(sema, binding, value, 0);
 	}
 	bto_sema_destructure(sema, binding, result);
+	if (valued && !pattern) {
+		bto_sema_record_option(sema, bto_sema_option_id(sema, binding), value->wrapped);
+	}
 }
 
 static BTOSemaKind bto_sema_decl_kind(const BTOASTNode* decl) {
@@ -7435,9 +7573,9 @@ SKD_NOINLINE static void bto_sema_block(BTOSema* sema, BTOASTNode* node) {
 }
 
 static void bto_sema_condition(BTOSema* sema, BTOASTNode* node) {
-	const SKDType* const checked = node
-		? bto_sema_check_bool(sema, node, bto_sema_value(sema, node, SKD_NULLPTR))
-		: &SKD_TYPE_POISON;
+	bto_sema_mark(sema, BTO_SEMA_AS_OPTION, true);
+	const SKDType* const checked =
+		bto_sema_check_bool(sema, node, bto_sema_value(sema, node, SKD_NULLPTR));
 	if (bto_sema_ok(checked) && bto_sema_is_constant(node, BTO_SEMA_CONST_NOW)) {
 		bto_sema_fold_portable(sema, node);
 	}
@@ -7463,27 +7601,112 @@ static void bto_sema_leave(BTOSema* sema, SKDUint8 saved) {
 	sema->body.scope = diverged ? (SKDUint8)SKD_IR_SCOPE_THREAD : saved;
 }
 
+// Join the facts 'from' into 'into'. After a join, an option may be empty where it may be empty on
+// either path. An unreachable point has no bits set.
+static void bto_sema_join_facts(BTOSema* sema, SKDBitset* into, const SKDBitset* from) {
+	if (into->size < from->size) {
+		skd_bitset_resize(sema->ctx, into, from->size);
+	}
+	skd_bitset_join(into, from);
+}
+
+static void bto_sema_copy_facts(BTOSema* sema, SKDBitset* into, const SKDBitset* from) {
+	skd_bitset_clear_range(into, 0, into->size);
+	bto_sema_join_facts(sema, into, from);
+}
+
+// Enter a loop. Every option with a value at its head depends on the head from now on.
+static void bto_sema_enter_loop(BTOSema* sema, BTOSemaLoop* loop) {
+	SKDBitset* const facts = &sema->facts.bits;
+	loop->first_read_id = skd_vec_length(sema->head_reads);
+	loop->head = skd_acquire_scratch_bitset(sema->ctx, 0);
+	loop->exits = skd_acquire_scratch_bitset(sema->ctx, 0);
+	loop->continues = skd_acquire_scratch_bitset(sema->ctx, 0);
+	bto_sema_copy_facts(sema, &loop->head, facts);
+	for (SKDLength n = facts->size, i = 0; i < n; i += 2) {
+		if (!skd_bitset_test(facts, i)) {
+			skd_bitset_mark(facts, i + 1);
+		}
+	}
+}
+
+// Clear the loop bit of each option that did not depend on the enclosing loop at the head of this
+// one.
+static void bto_sema_clear_loop_bits(SKDBitset* facts, const SKDBitset* head) {
+	for (SKDLength n = facts->size, i = 1; i < n; i += 2) {
+		if (i >= head->size || !skd_bitset_test(head, i)) {
+			skd_bitset_clear(facts, i);
+		}
+	}
+}
+
+// Return to the head of a loop from the end of its step. Reads that depend on the head are refused
+// where the option can be emptied in the loop. Those that depend on the enclosing loop as well are
+// checked again at its end. The facts at the head are set to those of every pass.
+static void bto_sema_end_pass(BTOSema* sema, BTOSemaLoop* loop) {
+	SKDBitset* const facts = &sema->facts.bits;
+	SKDLength survived = loop->first_read_id;
+	for (SKDLength n = skd_vec_length(sema->head_reads), i = loop->first_read_id; i < n; i++) {
+		const BTOSemaHeadRead read = sema->head_reads[i];
+		if (skd_bitset_test(facts, 2 * read.id)) {
+			const SKDString name = bto_ast_ref(read.node)->name;
+			bto_sema_error(sema, read.node, "'{}' can be null here on a later pass of the loop", name);
+		} else if (2 * read.id + 1 < loop->head.size && skd_bitset_test(&loop->head, 2 * read.id + 1)) {
+			sema->head_reads[survived++] = read;
+		}
+	}
+	skd_vec_resize(sema->ctx, sema->head_reads, survived);
+	bto_sema_join_facts(sema, facts, &loop->head);
+	bto_sema_clear_loop_bits(facts, &loop->head);
+}
+
+// Leave a loop by its breaks and by its head unless 'endless'.
+static void bto_sema_leave_loop(BTOSema* sema, BTOSemaLoop* loop, SKDBool endless) {
+	SKDBitset* const facts = &sema->facts.bits;
+	if (endless) {
+		skd_bitset_clear_range(facts, 0, facts->size);
+	}
+	bto_sema_join_facts(sema, facts, &loop->exits);
+	bto_sema_clear_loop_bits(facts, &loop->head);
+	skd_release_scratch_bitset(sema->ctx, &loop->continues);
+	skd_release_scratch_bitset(sema->ctx, &loop->exits);
+	skd_release_scratch_bitset(sema->ctx, &loop->head);
+}
+
 SKD_NOINLINE static void bto_sema_if(BTOSema* sema, BTOASTNode* node) {
 	const SKDLength scopes = skd_vec_length(sema->scopes);
 	const SKDUint8 saved = bto_sema_enter(sema, node);
 	const SKDUint8 inner = sema->body.scope;
+	SKDBitset* const facts = &sema->facts.bits;
+	SKDBitset before = skd_acquire_scratch_bitset(sema->ctx, 0);
+	SKDBitset after = skd_acquire_scratch_bitset(sema->ctx, 0);
 	BTOASTNode* arm = node;
 	// Names are declared only in arms with an initializer. Each of those arms is given a separate
 	// scope that stays open for the arms after it.
 	for (; arm && arm->kind == BTO_AST_IF; arm = bto_ast_child(arm, 3)) {
 		BTOASTNode* const init = bto_ast_child(arm, 0);
+		BTOASTNode* const condition = bto_ast_child(arm, 1);
 		sema->body.scope = inner;
 		if (init) {
 			bto_sema_push_scope(sema);
 		}
 		bto_sema_optional(sema, init);
-		bto_sema_condition(sema, bto_ast_child(arm, 1));
+		bto_sema_condition(sema, condition);
+		bto_sema_copy_facts(sema, &before, facts);
+		bto_sema_assume_condition(sema, condition, false);
 		bto_sema_block(sema, bto_ast_child(arm, 2));
+		bto_sema_join_facts(sema, &after, facts);
+		bto_sema_copy_facts(sema, facts, &before);
+		bto_sema_assume_condition(sema, condition, true);
 	}
 	sema->body.scope = inner;
 	if (arm) {
 		bto_sema_block(sema, arm);
 	}
+	bto_sema_join_facts(sema, &after, facts);
+	bto_sema_copy_facts(sema, facts, &after);
+	skd_release_scratch_bitset(sema->ctx, &after);
+	skd_release_scratch_bitset(sema->ctx, &before);
 	bto_sema_pop_scopes(sema, scopes);
 	bto_sema_leave(sema, saved);
 }
@@ -7537,6 +7760,10 @@ SKD_NOINLINE static void bto_sema_for(BTOSema* sema, BTOASTNode* node) {
 	const SKDBool escaped = bto_sema_has(sema, BTO_SEMA_DIVERGENT_BREAK);
 	const SKDBool for_in = bto_ast_is_for_in(node);
 	BTOASTNode* const init = bto_ast_child(node, 0);
+	BTOASTNode* const condition = bto_ast_child(node, 1);
+	// Before the condition is folded, a loop is endless where it has no condition.
+	const SKDBool tested = !for_in && !bto_ast_endless(node);
+	BTOSemaLoop loop;
 	bto_sema_push_scope(sema);
 	if (for_in) {
 		bto_sema_declare(sema, BTO_SEMA_VALUE, init, bto_sema_check_for_in(sema, node));
@@ -7549,14 +7776,27 @@ SKD_NOINLINE static void bto_sema_for(BTOSema* sema, BTOASTNode* node) {
 	const SKDLength leaves = sema->body.leaves;
 	bto_sema_mark(sema, BTO_SEMA_DIVERGENT_BREAK, false);
 	sema->body.breaks = 0;
+	bto_sema_enter_loop(sema, &loop);
+	skd_vec_push(sema->ctx, sema->frames, &loop);
 	sema->body.loops++;
+	// Since the condition is divergent after a divergent break in the body, the condition is checked
+	// after the body and at the facts of every pass. The options tested in it are found by name
+	// first.
+	if (tested) {
+		bto_sema_assume_condition(sema, condition, false);
+	}
 	bto_sema_block(sema, bto_ast_child(node, 3));
 	sema->body.loops--;
+	skd_vec_resize(sema->ctx, sema->frames, skd_vec_length(sema->frames) - 1);
 	bto_sema_leave(sema, inner);
-	if (!for_in) {
-		bto_sema_condition(sema, bto_ast_child(node, 1));
-	}
+	bto_sema_join_facts(sema, &sema->facts.bits, &loop.continues);
 	bto_sema_optional(sema, bto_ast_child(node, 2));
+	bto_sema_end_pass(sema, &loop);
+	if (tested) {
+		bto_sema_condition(sema, condition);
+		bto_sema_assume_condition(sema, condition, true);
+	}
+	bto_sema_leave_loop(sema, &loop, bto_ast_endless(node));
 	if (bto_ast_endless(node) && sema->body.breaks == 0 && sema->body.leaves == leaves) {
 		bto_sema_error(sema, node, "this loop never ends");
 		bto_sema_note(sema, node->location[0], "nothing in it breaks out, returns, or kills");
@@ -7664,8 +7904,23 @@ SKD_NOINLINE static const SKDType* bto_sema_assume_clause(BTOSema* sema, BTOASTN
 	return complain ? result : sema->types[BTO_SEMA_TYPE_VOID];
 }
 
+// Mark an option that forms a clause by itself as having a value where the clause is true.
+static const SKDType* bto_sema_assume_option(BTOSema* sema, BTOASTNode* node, SKDBool negate,
+                                             SKDBool complain)
+{
+	BTOSemaRef ref;
+	(void)complain;
+	if (!negate && node->kind == BTO_AST_IDENT
+	 && bto_sema_find(sema, bto_ast_ref(node)->name, &ref))
+	{
+		bto_sema_record_option(sema, bto_sema_option_id(sema, bto_sema_symbol(sema, ref)->node), true);
+	}
+	return sema->types[BTO_SEMA_TYPE_VOID];
+}
+
+// Assume each clause implied by 'node', or by its negation with 'negate'.
 static const SKDType* bto_sema_assume(BTOSema* sema, BTOASTNode* node, SKDBool negate,
-                                      SKDBool complain)
+                                      SKDBool complain, BTOSemaClause clause)
 {
 	BTOASTNode* const lhs = node->kind == BTO_AST_BINARY ? bto_ast_child(node, 0) : SKD_NULLPTR;
 	const BTOTokenKind op = (BTOTokenKind)node->op;
@@ -7674,15 +7929,20 @@ static const SKDType* bto_sema_assume(BTOSema* sema, BTOASTNode* node, SKDBool n
 	if (!bto_sema_nest(sema, node)) {
 		return node->resolved;
 	} else if (node->kind == BTO_AST_UNARY && op == BTO_TOKEN_LNOT) {
-		result = bto_sema_assume(sema, bto_ast_child(node, 0), !negate, complain);
+		result = bto_sema_assume(sema, bto_ast_child(node, 0), !negate, complain, clause);
 	} else if (lhs && op == joins) {
-		const SKDType* const first = bto_sema_assume(sema, lhs, negate, complain);
-		result = bto_sema_join(bto_sema_assume(sema, bto_ast_child(node, 1), negate, complain), first);
+		const SKDType* const first = bto_sema_assume(sema, lhs, negate, complain, clause);
+		BTOASTNode* const rhs = bto_ast_child(node, 1);
+		result = bto_sema_join(bto_sema_assume(sema, rhs, negate, complain, clause), first);
 	} else {
-		result = bto_sema_assume_clause(sema, node, negate, complain);
+		result = clause(sema, node, negate, complain);
 	}
 	sema->depth--;
 	return result;
+}
+
+static void bto_sema_assume_condition(BTOSema* sema, BTOASTNode* condition, SKDBool negate) {
+	bto_sema_assume(sema, condition, negate, false, bto_sema_assume_option);
 }
 
 static void bto_sema_const_if(BTOSema* sema, BTOASTNode* node);
@@ -7698,7 +7958,7 @@ static void bto_sema_arm(BTOSema* sema, BTOASTNode* condition, SKDBool negate, B
 	for (SKDLength i = 0; i < n_unknowns; i++) {
 		saved[i] = sema->affine.unknowns[i].set;
 	}
-	bto_sema_assume(sema, condition, negate, false);
+	bto_sema_assume(sema, condition, negate, false, bto_sema_assume_clause);
 	for (SKDLength i = 0; i < n_unknowns; i++) {
 		const SKDBool emptied = skd_array_length(sema->affine.unknowns[i].set.spans) == 0;
 		if (skd_array_length(saved[i].spans) != 0 && emptied) {
@@ -7900,7 +8160,11 @@ SKD_NOINLINE static void bto_sema_const_for(BTOSema* sema, BTOASTNode* node) {
 		}
 		bto_sema_bound_variable(sema, node, var);
 	}
+	BTOSemaLoop loop;
+	bto_sema_enter_loop(sema, &loop);
 	bto_sema_block(sema, bto_ast_child(node, 3));
+	bto_sema_end_pass(sema, &loop);
+	bto_sema_leave_loop(sema, &loop, false);
 	skd_vec_resize(sema->ctx, sema->affine.unknowns, mark);
 	bto_ast_stmt(node)->target = var;
 }
@@ -7947,6 +8211,10 @@ SKD_NOINLINE static void bto_sema_jump(BTOSema* sema, BTOASTNode* node) {
 	sema->body.breaks += node->kind == BTO_AST_BREAK;
 	if (sema->body.loops == 0) {
 		bto_sema_error(sema, node, "'{}' must be inside a loop", name);
+	} else {
+		BTOSemaLoop* const loop = sema->frames[skd_vec_length(sema->frames) - 1];
+		SKDBitset* const to = node->kind == BTO_AST_BREAK ? &loop->exits : &loop->continues;
+		bto_sema_join_facts(sema, to, &sema->facts.bits);
 	}
 }
 
@@ -8042,6 +8310,10 @@ static void bto_sema_statement(BTOSema* sema, BTOASTNode* node) {
 		break;
 	case BTO_AST_CONST: bto_sema_const_decl(sema, node); break;
 	case BTO_AST_POISON_STMT: bto_sema_poison(sema, node); break;
+	}
+	// Code after a jump is unreachable.
+	if (exits || node->kind == BTO_AST_BREAK || node->kind == BTO_AST_CONTINUE) {
+		skd_bitset_clear_range(&sema->facts.bits, 0, sema->facts.bits.size);
 	}
 	sema->depth--;
 	bto_sema_pop_scopes(sema, scopes);
@@ -8526,7 +8798,8 @@ static const SKDType* bto_sema_requires(BTOSema* sema, const BTOASTNode* fn,
 	for (SKDLength i = listed; i < count; i++) {
 		bto_sema_declare_value(sema, nodes[i]);
 	}
-	const SKDType* const result = bto_sema_assume(sema, bto_ast_child(clause, 0), false, true);
+	const SKDType* const result =
+		bto_sema_assume(sema, bto_ast_child(clause, 0), false, true, bto_sema_assume_clause);
 	bto_sema_pop_scopes(sema, scopes);
 	return bto_sema_then(result, bto_sema_restrict_generics(sema, clause, generics, nodes, count));
 }
@@ -8814,6 +9087,11 @@ static void bto_sema_check_body(BTOSema* sema, BTOASTNode* fn) {
 	skd_map_insert(sema->ctx, skd_pointer, &sema->bodies, fn, (SKDUint8)BTO_SEMA_RESOLVING);
 	const SKDLength n_vars = sema->n_vars;
 	const SKDLength n_links = skd_vec_length(sema->links);
+	// Each body has facts of its own. The facts of an enclosing body are restored after a body
+	// checked from inside it.
+	const BTOSemaFacts outer = sema->facts;
+	skd_acquire_scratch_map(sema->ctx, &sema->facts.ids_by_decl, 8);
+	sema->facts.bits = skd_acquire_scratch_bitset(sema->ctx, 0);
 	sema->body.result = skd_type_result(fn->resolved);
 	sema->body.function = fn;
 	sema->body.owner = fn;
@@ -8851,6 +9129,9 @@ static void bto_sema_check_body(BTOSema* sema, BTOASTNode* fn) {
 	}
 	bto_sema_mark(sema, BTO_SEMA_BODIED, false);
 	bto_sema_pop_scopes(sema, scopes);
+	skd_release_scratch_bitset(sema->ctx, &sema->facts.bits);
+	skd_release_scratch_map(sema->ctx, &sema->facts.ids_by_decl);
+	sema->facts = outer;
 	bto_sema_default_since(sema, n_vars, n_links);
 	skd_map_find(skd_pointer, &sema->bodies, fn, &found);
 	sema->bodies.values[found] = BTO_SEMA_RESOLVED;
@@ -9384,12 +9665,14 @@ static void bto_sema_reserve_imports(BTOSema* sema) {
 	S(o, used, 4) V(o, scopes, BTOSemaScope, 8) V(o, edges, BTOSemaEdge, 64) \
 	V(o, builtins, const SKDType*, 64) V(o, pending, BTOSemaPending, 8) V(o, pended, SKDArg, 16) \
 	V(o, order, SKDUint32, 16) V(o, vars, BTOSemaVar*, 64) \
-	V(o, links, BTOSemaLink, 64) V(o, immediates, BTOSemaImmediate, 8)
+	V(o, links, BTOSemaLink, 64) V(o, immediates, BTOSemaImmediate, 8) M(o, facts.ids_by_decl, 8) \
+	V(o, frames, BTOSemaLoop*, 8) V(o, head_reads, BTOSemaHeadRead, 8)
 
 static void bto_sema_init(BTOSema* sema) {
 	SKDContext* const ctx = sema->ctx;
 	sema->arena = skd_acquire_scratch(ctx);
 	skd_acquire_scratch_members(BTO_SEMA_SCRATCH, sema)
+	sema->facts.bits = skd_acquire_scratch_bitset(ctx, 0);
 	bto_affine_space_init(&sema->affine, ctx);
 	skd_type_cloner_init(&sema->cloner, ctx, &sema->module->types);
 	sema->build = bto_build_new(sema->ast, sema->module, ctx);
@@ -9401,6 +9684,7 @@ static void bto_sema_fini(BTOSema* sema) {
 	bto_eval_release(&sema->eval);
 	bto_build_delete(sema->build);
 	bto_sema_pop_scopes(sema, 0);
+	skd_release_scratch_bitset(ctx, &sema->facts.bits);
 	skd_release_scratch_members(BTO_SEMA_SCRATCH, sema)
 	bto_affine_space_fini(&sema->affine);
 	skd_type_cloner_fini(&sema->cloner);

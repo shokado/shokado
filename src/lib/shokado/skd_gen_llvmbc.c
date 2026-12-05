@@ -645,8 +645,8 @@ static SKDBool skd_llvmbc_in_buffer(const SKDType* reference) {
 static SKDUint32 skd_llvmbc_lower_kind(SKDLLVMBCGen* gen, const SKDType* type) {
 	if (type->kind == SKD_TYPE_KIND_SCALAR) {
 		return skd_llvmbc_scalar(gen, type->as.scalar);
-	} else if (type->kind == SKD_TYPE_KIND_ENUM || type->kind == SKD_TYPE_KIND_DOMAIN) {
-		return skd_llvmbc_lower(gen, *skd_slice_data(type->parts));
+	} else if (skd_type_underlying(type) != type) {
+		return skd_llvmbc_lower(gen, skd_type_underlying(type));
 	} else if (type->kind == SKD_TYPE_KIND_VECTOR) {
 		const SKDUint32 lane = skd_llvmbc_scalar(gen, skd_type_scalar_of(type));
 		return skd_llvmbc_vector(gen, skd_type_lanes(type), lane);
@@ -656,7 +656,7 @@ static SKDUint32 skd_llvmbc_lower_kind(SKDLLVMBCGen* gen, const SKDType* type) {
 		return skd_llvmbc_array(gen, skd_type_cols(type), column);
 	} else if (type->kind == SKD_TYPE_KIND_ARRAY || type->kind == SKD_TYPE_KIND_TABLE) {
 		return skd_llvmbc_array(gen, skd_type_length(type), skd_llvmbc_lower(gen, skd_type_elem(type)));
-	} else if (type->kind == SKD_TYPE_KIND_STRUCT) {
+	} else if (skd_type_is_record(type)) {
 		return skd_llvmbc_lower_struct(gen, type);
 	} else if (type->kind == SKD_TYPE_KIND_REFERENCE) {
 		const SKDType* const target = skd_type_nonref(type);
@@ -1390,7 +1390,7 @@ static SKDUint64 skd_llvmbc_access(SKDLLVMBCGen* gen, const SKDIRInst* inst, con
 	const SKDUint32 at = skd_ir_index(inst, 1);
 	const SKDUint64 last = (SKDUint64)skd_type_length(target) - 1;
 	const SKDBool past = skd_ir_is_literal_at(inst, 1) && !unsized && at > last;
-	const SKDBool structured = target->kind == SKD_TYPE_KIND_STRUCT;
+	const SKDBool structured = skd_type_is_record(target);
 	const SKDUint32 bits = structured ? 32 : gen->target->index_bits;
 	const SKDUint64 index = structured || past
 		? skd_llvmbc_constant_int(gen, bits, SKD_MIN(at, last))
@@ -1464,7 +1464,7 @@ static SKDUint64 skd_llvmbc_buffer_access(SKDLLVMBCGen* gen, const SKDIRInst* in
 	const SKDType* const target = skd_type_nonref(skd_llvmbc_operand_type(gen, inst, 0));
 	const SKDUint32 bits = gen->target->index_bits;
 	*to = from;
-	if (target->kind == SKD_TYPE_KIND_STRUCT) {
+	if (skd_type_is_record(target)) {
 		to->offset += skd_layout_offset(target, skd_ir_index(inst, 1));
 		return skd_llvmbc_constant_int(gen, bits, 0);
 	}
@@ -1495,7 +1495,7 @@ static SKDUint64 skd_llvmbc_buffer(SKDLLVMBCGen* gen, const SKDLLVMBCAddress* ad
                                    SKDUint64 offset, const SKDType* type, SKDUint64 stored)
 {
 	const SKDLLVMBCLowerBuffer lower = gen->target->lower_buffer;
-	const SKDBool structured = type->kind == SKD_TYPE_KIND_STRUCT;
+	const SKDBool structured = skd_type_is_record(type);
 	const SKDBool matrix = type->kind == SKD_TYPE_KIND_MATRIX;
 	if (skd_type_is_handle(type) && !lower) {
 		const SKDUint32 lowered = skd_llvmbc_lower(gen, type);
@@ -2074,7 +2074,7 @@ static void skd_llvmbc_count_split(SKDLLVMBCGen* gen, const SKDIRInst* inst) {
 		? skd_llvmbc_operand_type(gen, inst, 1)
 		: skd_llvmbc_result_type(gen, inst);
 	const SKDTypeKind kind = type ? type->kind : SKD_TYPE_KIND_SCALAR;
-	const SKDBool aggregate = kind == SKD_TYPE_KIND_STRUCT || kind == SKD_TYPE_KIND_ARRAY
+	const SKDBool aggregate = (type && skd_type_is_record(type)) || kind == SKD_TYPE_KIND_ARRAY
 		|| kind == SKD_TYPE_KIND_TABLE;
 	const SKDUint64 parts = aggregate ? type->nodes : 0;
 	if (parts > SKD_CONST_LIMIT - gen->n_parts) {

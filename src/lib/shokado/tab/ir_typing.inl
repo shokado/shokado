@@ -14,6 +14,8 @@ SKD(BFI,            none,      RULES,     0, 0, 1, VALUE(K),            NONE,   
 SKD(COMPARE,        compare,   RULES,     0, 0, 1, NONE,                NONE,               NONE,                NONE,               NONE,              NONE)
 SKD(CLASSIFY,       none,      RULES,     0, 0, 1, LANES(BOOL, A, 32),  NONE,               VALUE(K),            NONE,               NONE,              NONE)
 SKD(NURI,           none,      RULES,     0, 0, 1, NONE,                NONE,               SAME(R),             NONE,               NONE,              NONE)
+SKD(TEST,           test,      RULES,     0, 0, 0, NONE,                NONE,               NONE,                NONE,               NONE,              NONE)
+SKD(NULL,           null,      RULES,     0, 0, 0, NONE,                NONE,               NONE,                NONE,               NONE,              NONE)
 SKD(INDUCTION,      none,      RULES,     0, 0, 0, BITS(INT, 1, 0),     NONE,               SAME(R),             NONE,               NONE,              NONE)
 SKD(LATCH,          none,      RULES,     0, 0, 0, NONE,                NONE,               BITS(INT, 1, 0),     SAME(A),            NONE,              NONE)
 SKD(POWER,          power,     RULES,     0, 0, 1, NUMBER(K),           NONE,               SAME(R),             NONE,               NONE,              NONE)

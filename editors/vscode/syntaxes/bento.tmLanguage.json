@@ -247,6 +247,10 @@
 					"name": "constant.language.boolean.bento"
 				},
 				{
+					"match": "\\bnull\\b",
+					"name": "constant.language.null.bento"
+				},
+				{
 					"match": "\\bself\\b",
 					"name": "variable.language.self.bento"
 				},

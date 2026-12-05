@@ -112,7 +112,7 @@ fn typed() {}
 [[opcode(205)]] fn converted(x: u32, y: u32) -> f32; // error: opcode 205 requires 2 operands, not 3
 [[opcode(225)]] fn gathered(x: u32) -> u32; // error: opcode 225 requires 4 to 5 operands, not 2
 [[opcode(279)]] fn summed(x: u32) -> u32; // error: opcode 279 requires 2 to 3 operands, not 1
-[[opcode(311)]] fn jumped(x: u32); // error: opcode 311 cannot be declared
+[[opcode(313)]] fn jumped(x: u32); // error: opcode 313 cannot be declared
 
 [[stage(.Compute), workgroup_size(1)]]
 fn uses() {

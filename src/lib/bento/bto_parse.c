@@ -12,6 +12,7 @@ typedef void (*BTOParseRule)(BTOParser* parser, BTOASTNode** node);
 
 static void bto_parse_expr(BTOParser* parser, BTOASTNode** expr);
 static void bto_parse_type(BTOParser* parser, BTOASTNode** type);
+static void bto_parse_binding_type(BTOParser* parser, BTOASTNode** type);
 static void bto_parse_field(BTOParser* parser, BTOASTNode** field);
 static void bto_parse_unary(BTOParser* parser, BTOASTNode** unary);
 static void bto_parse_postfix(BTOParser* parser, BTOASTNode** expr);
@@ -763,6 +764,11 @@ static void bto_parse_type_rule(BTOParser* parser, BTOASTNode** type) {
 		bto_parse_check_params(parser, *type, (*type)->count + n_contexts);
 		bto_parse_append(*type, with);
 		return;
+	} else if (bto_parse_accept(parser, BTO_TOKEN_QUESTION)) {
+		bto_parse_binding_type(parser, &parts[0]);
+		*type = bto_parse_wrap(parser, BTO_AST_TYPE_OPTION, loc, parts[0]);
+		bto_parse_end(parser, *type);
+		return;
 	} else if (!bto_parse_accept(parser, BTO_TOKEN_LBRACKET)) {
 		bto_parse_poison(parser, POISON_TYPE, "a type", type);
 		return;
@@ -1025,9 +1031,7 @@ static void bto_parse_primary(BTOParser* parser, BTOASTNode** primary) {
 		*primary = bto_parse_keyword(parser, BTO_AST_SELECTOR);
 		bto_ast_ref(*primary)->at = parser->token.location;
 		bto_parse_any_name(parser, "an enumerator name", &bto_ast_ref(*primary)->name);
-	} else if (kind == BTO_TOKEN_TRUE || kind == BTO_TOKEN_FALSE || kind == BTO_TOKEN_LIT_INT
-	        || kind == BTO_TOKEN_LIT_FLOAT || kind == BTO_TOKEN_LIT_STRING)
-	{
+	} else if (bto_parse_is(kind, BTO_TOKEN_FLAG_LITERAL)) {
 		bto_parse_atom(parser, BTO_AST_LITERAL, primary);
 	} else if (kind == BTO_TOKEN_LPAREN) {
 		bto_parse_advance(parser);
