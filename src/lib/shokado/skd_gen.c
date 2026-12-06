@@ -395,6 +395,26 @@ void skd_generator_find_entry(SKDGenerator* generator, SKDString target, SKDStat
 	generator->entry = entry;
 }
 
+// Ask the locator of the options, if there is one, where 'binding' goes instead of 'location'.
+void skd_gen_locate(SKDGenerator* generator, SKDIRBinding binding, SKDBool sampler,
+                    SKDGenLocation* location)
+{
+	const SKDGenLocator* const locator = &generator->options->locator;
+	const SKDGenBindingInfo info = { binding, sampler, (SKDIRStage)generator->entry->stage };
+	SKDBool located = true;
+	switch (locator->kind) {
+	case SKD_GEN_LOCATOR_KIND_CALLBACK:
+		located = locator->as.callback.locate(locator->as.callback.udata, &info, location);
+		break;
+	default: break;
+	}
+	if (!located) {
+		const SKDString kind = skd_ir_bind_row((SKDIRBind)binding.kind)->name;
+		skd_fail(generator->ctx, SKD_STATUS_INVALID, "the host has no location for {}{}({})",
+			sampler ? SKD_STRING("the sampler of ") : SKD_STRING(""), kind, (SKDUint64)binding.number);
+	}
+}
+
 SKDGenOptions skd_gen_default_options(void) {
 	SKDGenOptions options;
 	skd_memory_fill(&options, 0, sizeof options);
@@ -418,6 +438,11 @@ SKDStatus skd_gen(SKDString target, SKDIRModule* module, const SKDGenOptions* op
 {
 	const SKDGenOptions defaults = skd_gen_default_options();
 	const SKDGenTarget* const found = skd_gen_target(target);
+	if (options && options->locator.kind == SKD_GEN_LOCATOR_KIND_FUNCTION) {
+		const SKDDiagnostic diag = skd_diagnostic_bare(SKD_STATUS_UNIMPLEMENTED);
+		skd_report(ctx, diag, "placing bindings with a function of the module is not implemented");
+		return SKD_STATUS_UNIMPLEMENTED;
+	}
 	const SKDStatus lowered = skd_gen_lower(target, module, options, ctx);
 	if (lowered != SKD_STATUS_OK) {
 		return lowered;

@@ -70,6 +70,7 @@ extern const Cmd CMD_LITERALS;
 extern const Cmd CMD_VM;
 extern const Cmd CMD_OOM;
 extern const Cmd CMD_VERIFY;
+extern const Cmd CMD_LOCATE;
 
 #define suite_fail(suite, ...) \
 	(skd_report(&(suite)->host.context, skd_diagnostic_bare(SKD_STATUS_INVALID), __VA_ARGS__), \

@@ -86,16 +86,64 @@ struct SKDGenEnvironment {
 	SKDGenAPI     api;
 };
 
+typedef struct SKDGenBindingInfo    SKDGenBindingInfo;
+typedef struct SKDGenLocation       SKDGenLocation;
+typedef struct SKDGenLocateCallback SKDGenLocateCallback;
+typedef struct SKDGenLocator        SKDGenLocator;
+
+enum SKDGenLocatorKind {
+	SKD_GEN_LOCATOR_KIND_NONE,     // the numbering of the target
+	SKD_GEN_LOCATOR_KIND_CALLBACK, // a function of the host
+	SKD_GEN_LOCATOR_KIND_FUNCTION  // a const fn of the module, by name, not implemented yet
+};
+typedef enum SKDGenLocatorKind SKDGenLocatorKind;
+
+// A binding the generated code declares.
+struct SKDGenBindingInfo {
+	SKDIRBinding binding;
+	SKDBool      sampler; // the sampler of a sampled texture, where it is bound apart: AIR, DXIL
+	SKDIRStage   stage;   // of the entry point
+};
+
+// Where a binding is in the generated code: the descriptor set and binding of SPIR-V for Vulkan,
+// the register space and register of DXIL, the argument index of AIR, and the binding of GLSL and
+// of SPIR-V for OpenGL, which have no space.
+struct SKDGenLocation {
+	SKDUint32 space;
+	SKDUint32 index;
+};
+
+// Given the location the target would use, changes it to where the host binds the binding, or
+// returns false to reject the binding, which fails the generation.
+typedef SKDBool (*SKDGenLocate)(void* udata, const SKDGenBindingInfo* info,
+                                SKDGenLocation* location);
+
+struct SKDGenLocateCallback {
+	SKDGenLocate locate;
+	void*        udata;
+};
+
+// Places bindings where the host binds them, in place of the numbering of the target. It is asked
+// once for each binding the generated code declares.
+struct SKDGenLocator {
+	SKDGenLocatorKind kind;
+	union {
+		SKDGenLocateCallback callback;
+		SKDString            function;
+	} as;
+};
+
 struct SKDGenOptions {
-	SKDString   entry;
-	SKDString   environment;
-	SKDUint32   version;
-	SKDBool     es;
-	SKDBool     math_override;
-	SKDUint32   math_flags;
-	SKDOptFlags opt;
-	SKDUint64   origin;
-	SKDWords    externs;
+	SKDString     entry;
+	SKDString     environment;
+	SKDUint32     version;
+	SKDBool       es;
+	SKDBool       math_override;
+	SKDUint32     math_flags;
+	SKDOptFlags   opt;
+	SKDUint64     origin;
+	SKDWords      externs;
+	SKDGenLocator locator;
 #define SKD(name, ...) SKDBool name;
 #include "tab/gen_option.inl"
 #define SKD(name, ...) SKDBool name;
@@ -294,6 +342,8 @@ SKD_INLINE const SKDType* skd_gen_operand_type(const SKDGenerator* generator, co
 }
 
 void skd_generator_find_entry(SKDGenerator* generator, SKDString target, SKDStatus status);
+void skd_gen_locate(SKDGenerator* generator, SKDIRBinding binding, SKDBool sampler,
+                    SKDGenLocation* location);
 
 SKD_API SKDGenOptions skd_gen_default_options(void);
 SKDUint32 skd_gen_math(const SKDGenOptions* options, SKDUint32 fast);

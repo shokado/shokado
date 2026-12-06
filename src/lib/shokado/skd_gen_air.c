@@ -460,6 +460,11 @@ static SKDUint64 skd_air_arg(SKDAIR* air, SKDIRBinding binding, const SKDType* t
 		set = skd_ir_bind_row((SKDIRBind)binding.kind)->set;
 		slot = skd_ir_bind_slot(air->counts, binding);
 	}
+	if (set != SKD_IR_SET_NONE && binding.kind != SKD_IR_BIND_HEAP) {
+		SKDGenLocation location = { 0, (SKDUint32)slot };
+		skd_gen_locate(&air->base, binding, sampler, &location);
+		slot = location.index;
+	}
 	const SKDAIRArg arg = { type, binding, slot, compared, sampler };
 	if (set == SKD_IR_SET_TEXTURES && slot >= SKD_AIR_TEXTURE_LIMIT) {
 		return skd_air_fail(air, "Metal binds textures in 0..<{}, not {}",
