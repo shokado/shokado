@@ -1783,6 +1783,10 @@ static void skd_glsl_main(SKDGLSL* glsl) {
 		} else if (binding.number == SKD_IR_BUILTIN_DEPTH && depth != SKD_IR_DEPTH_ANY) {
 			skd_glsl_require(glsl, SKD_GEN_EXT_CONSERVATIVE_DEPTH, true);
 			skd_fmt(globals, "layout({}) out float gl_FragDepth;\n", SKD_GLSL_DEPTHS[depth]);
+		} else if (binding.number == SKD_IR_BUILTIN_POSITION
+		        && (entry->modes & SKD_IR_MODE_INVARIANT) != 0)
+		{
+			skd_stream_print(globals, SKD_STRING("invariant gl_Position;\n"));
 		}
 	}
 	if (entry->stage == SKD_IR_STAGE_COMPUTE) {

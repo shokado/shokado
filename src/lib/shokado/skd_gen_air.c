@@ -846,6 +846,11 @@ static SKDUint64 skd_air_output(SKDAIR* air, SKDLength index, SKDUint32 column) 
 			skd_llvmbc_add_string(gen, "air.depth_qualifier");
 			skd_llvmbc_add(gen, skd_llvmbc_string_(gen, depth));
 		}
+		if (binding.number == SKD_IR_BUILTIN_POSITION
+		 && (air->base.entry->modes & SKD_IR_MODE_INVARIANT) != 0)
+		{
+			skd_llvmbc_add_string(gen, "air.invariant");
+		}
 	} else if (binding.kind == SKD_IR_BIND_LOCATION) {
 		skd_air_add_pair(gen, "air.vertex_output", skd_air_location(air, binding.number));
 	} else {

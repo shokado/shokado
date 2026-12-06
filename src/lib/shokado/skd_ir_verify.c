@@ -1321,9 +1321,9 @@ static SKDBool skd_ir_verify_file(const SKDIRVerifier* verifier, SKDUint32 file)
 	return file == SKD_IR_FILE_NONE || file < skd_slice_length(verifier->module->files);
 }
 
-static SKDBool skd_ir_verify_writes_depth(const SKDIRFunction* fn) {
+static SKDBool skd_ir_verify_writes(const SKDIRFunction* fn, SKDIRBuiltin builtin) {
 	for skd_slice_each(const SKDIRBinding, binding, fn->outputs) {
-		if (binding->kind == SKD_IR_BIND_BUILTIN && binding->number == SKD_IR_BUILTIN_DEPTH) {
+		if (binding->kind == SKD_IR_BIND_BUILTIN && binding->number == (SKDUint32)builtin) {
 			return true;
 		}
 	}
@@ -1404,12 +1404,18 @@ static void skd_ir_verify_signature(SKDIRVerifier* verifier, const SKDIRFunction
 	{
 		skd_ir_verify_report(verifier, "its stages",
 			"name one that doesn't exist, or leave out its own");
-	} else if (fn->modes >= SKD_IR_MODE_DEPTH_LESS * 2 || skd_ir_depth(fn) >= SKD_IR_DEPTH_COUNT) {
+	} else if (fn->modes >= SKD_IR_MODE_INVARIANT * 2 || skd_ir_depth(fn) >= SKD_IR_DEPTH_COUNT) {
 		skd_ir_verify_report(verifier, "its modes", "include one that doesn't exist");
-	} else if (fn->modes != 0 && fn->stage != SKD_IR_STAGE_FRAGMENT) {
+	} else if ((fn->modes & ~SKD_IR_MODE_INVARIANT) != 0 && fn->stage != SKD_IR_STAGE_FRAGMENT) {
 		skd_ir_verify_report(verifier, "its modes", "are only allowed on a fragment entry point");
-	} else if (skd_ir_depth(fn) != SKD_IR_DEPTH_ANY && !skd_ir_verify_writes_depth(fn)) {
+	} else if (skd_ir_depth(fn) != SKD_IR_DEPTH_ANY
+	        && !skd_ir_verify_writes(fn, SKD_IR_BUILTIN_DEPTH))
+	{
 		skd_ir_verify_report(verifier, "its modes", "limit a depth it doesn't write");
+	} else if ((fn->modes & SKD_IR_MODE_INVARIANT) != 0
+	        && !skd_ir_verify_writes(fn, SKD_IR_BUILTIN_POSITION))
+	{
+		skd_ir_verify_report(verifier, "its modes", "make invariant a position it doesn't write");
 	} else if (fn->inlining >= SKD_IR_INLINE_COUNT) {
 		skd_ir_verify_report(verifier, "its inlining", "is none that exists");
 	} else if (fn->method > 1) {

@@ -2167,6 +2167,9 @@ static void bto_build_function(BTOBuild* build, const BTOASTNode* fn) {
 			if (depth && bto_ast_count_items(depth, 0) == 1) {
 				result->modes |= skd_ir_depth_mode((SKDIRDepth)bto_build_attribute_number(depth, 0));
 			}
+			if (bto_ast_attr(output, BTO_ATTR_INVARIANT)) {
+				result->modes |= SKD_IR_MODE_INVARIANT;
+			}
 		}
 		// Only the fields of the parameter are bound to the inputs.
 		bto_build_declare(build, bto_ast_child(fn, 0), SKD_IR_NONE, BTO_BUILD_LOCAL_INPUTS);

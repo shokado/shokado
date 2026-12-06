@@ -35,9 +35,21 @@ struct Steady { [[location(0), interpolate(.Flat, .Sample)]] id: u32, } // error
 struct Edged { [[location(0), interpolate(.Smooth, .Edge)]] p: f32, } // error: 'Sampling' has no enumerator 'Edge'
 struct Centered { [[location(0), interpolate(.Centroid)]] p: f32, } // error: 'Interpolate' has no enumerator 'Centroid'
 struct Thrice { [[location(0), interpolate(.Smooth, .Sample, .Sample)]] p: f32, } // error: 'interpolate' requires 1 to 2 arguments, not 3
+struct Varying { [[location(0), invariant]] p: f32x4, } // error: only a position output is invariant
+struct Held { [[attribute(0), invariant]] p: f32x4, } // error: only a position output is invariant
+struct Fixed { [[position, invariant(1)]] p: f32x4, } // error: 'invariant' is not a parameterized attribute
 
 [[stage(.Fragment)]]
 fn steady(fs: Steady) -> Shaded { return { f32x4 { fs.id as f32, 0, 0, 1 } }; }
+
+[[stage(.Vertex)]]
+fn varying(vs: VertexIn) -> Varying { return { vs.p }; }
+
+[[stage(.Vertex)]]
+fn held(vs: Held) -> VertexOut { return { vs.p }; }
+
+[[stage(.Vertex)]]
+fn fixed(vs: VertexIn) -> Fixed { return { vs.p }; }
 struct Grid { [[dispatch_thread_id]] id: u32x3, } // error: unknown attribute 'dispatch_thread_id'
 struct Lanes { [[lane_id]] lane: u32, } // error: unknown attribute 'lane_id'
 

@@ -82,6 +82,7 @@ enum SKDSPIRVDecoration {
 	SKD_SPV_NON_READABLE    = 25,
 	SKD_SPV_NO_PERSPECTIVE  = 13,
 	SKD_SPV_FLAT            = 14,
+	SKD_SPV_INVARIANT       = 18,
 	SKD_SPV_LOCATION        = 30,
 	SKD_SPV_INDEX           = 32,
 	SKD_SPV_BINDING         = 33,
@@ -2632,6 +2633,11 @@ static void skd_spirv_vertex_block(SKDSPIRV* spirv, const SKDType* result) {
 		const SKDUint32 number = SKD_SPIRV_BUILTINS[binding.number].numbers[spirv->environment->vulkan];
 		skd_spirv_require(spirv, SKD_SPIRV_BUILTINS[binding.number].extension);
 		skd_spirv_member_decorate(spirv, members[0], at, SKD_SPV_BUILT_IN, number, 1);
+		if (binding.number == SKD_IR_BUILTIN_POSITION
+		 && (spirv->base.entry->modes & SKD_IR_MODE_INVARIANT) != 0)
+		{
+			skd_spirv_member_decorate(spirv, members[0], at, SKD_SPV_INVARIANT, 0, 0);
+		}
 		members[at + 1] = skd_spirv_type(spirv, skd_slice_load(result->parts, i), SKD_SPV_NO_LAYOUT);
 		skd_array_push(fields, i);
 	}

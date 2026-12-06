@@ -3617,6 +3617,9 @@ static void skd_ir_print_function(SKDStream* stream, const SKDIRModule* module,
 	if (depth != SKD_IR_DEPTH_ANY) {
 		skd_fmt(stream, " {}", SKD_IR_DEPTHS[depth]);
 	}
+	if (function->modes & SKD_IR_MODE_INVARIANT) {
+		skd_stream_print(stream, SKD_STRING(" invariant"));
+	}
 	if (function->inlining != SKD_IR_INLINE_AUTO) {
 		skd_fmt(stream, " {}", SKD_IR_INLINES[function->inlining]);
 	}
