@@ -838,7 +838,7 @@ static SKDBool skd_ir_verify_binding(SKDIRBinding binding, const SKDType* type, 
 	const SKDIRBind kind = (SKDIRBind)binding.kind;
 	const SKDIRBuiltin builtin = (SKDIRBuiltin)binding.number;
 	if (kind >= SKD_IR_BIND_COUNT || binding.interpolate >= SKD_IR_INTERPOLATE_COUNT
-	 || binding.sampling >= SKD_IR_SAMPLING_COUNT
+	 || binding.sampling >= SKD_IR_SAMPLING_COUNT || binding.format != SKD_IR_FORMAT_NONE
 	 || binding.index > (kind == SKD_IR_BIND_COLOR && binding.number == 0))
 	{
 		return false;
@@ -1706,6 +1706,10 @@ static SKDBool skd_ir_verify_bound(const SKDIRGlobal* global) {
 	 || binding.sampling != 0 || binding.index != 0)
 	{
 		return false;
+	} else if (binding.format != SKD_IR_FORMAT_NONE) {
+		return binding.format < SKD_IR_FORMAT_COUNT && kind == SKD_IR_BIND_IMAGE
+		    && skd_ir_bind_takes(kind, type)
+		    && skd_ir_format_fits((SKDIRFormat)binding.format, type);
 	} else if (skd_ir_bind_is_handle(kind)) {
 		return skd_ir_bind_takes(kind, type);
 	} else if (kind == SKD_IR_BIND_HEAP) {
@@ -1721,7 +1725,7 @@ static SKDBool skd_ir_verify_bound(const SKDIRGlobal* global) {
 
 static SKDBool skd_ir_verify_unbound(SKDIRBinding binding) {
 	return binding.number == 0 && binding.kind == SKD_IR_BIND_NONE && binding.interpolate == 0
-	    && binding.sampling == 0 && binding.index == 0;
+	    && binding.sampling == 0 && binding.index == 0 && binding.format == SKD_IR_FORMAT_NONE;
 }
 
 static SKDBool skd_ir_verify_data(const SKDIRGlobal* global) {

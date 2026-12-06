@@ -186,6 +186,7 @@ SKD_API extern const SKDIROpcodeRow SKD_IR_OPCODES[];
 SKD_API extern const SKDString SKD_IR_STAGES[];
 SKD_API extern const SKDString SKD_IR_INTERPOLATES[];
 SKD_API extern const SKDString SKD_IR_SAMPLINGS[];
+SKD_API extern const SKDString SKD_IR_FORMATS[];
 
 enum SKDIRFastBit {
 #define SKD(name, ...) SKD_IR_FAST_BIT_##name,
@@ -299,7 +300,18 @@ enum SKDIRSampling {
 };
 typedef enum SKDIRSampling SKDIRSampling;
 
+enum SKDIRFormat {
+#define SKD(name, ...) SKD_IR_FORMAT_##name,
+#include "tab/ir_format.inl"
+	SKD_IR_FORMAT_COUNT
+};
+typedef enum SKDIRFormat SKDIRFormat;
+
 SKD_API SKDBool skd_ir_is_sampled(SKDIRInterpolate interpolate);
+// Whether the storage image type 'image' holds the texels of 'format'.
+SKD_API SKDBool skd_ir_format_fits(SKDIRFormat format, const SKDType* image);
+// Whether atomics can use an image of 'format': one 32-bit channel, or none to take its texels.
+SKD_API SKDBool skd_ir_format_atomic(SKDIRFormat format);
 
 enum SKDIRSemantics {
 	SKD_IR_SEMANTICS_ACQUIRE         = 0x2,
@@ -467,6 +479,7 @@ struct SKDIRBinding {
 	SKDUint8  interpolate;
 	SKDUint8  index;
 	SKDUint8  sampling;
+	SKDUint8  format; // of an image
 };
 
 struct SKDIRBindCounts {

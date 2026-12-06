@@ -2010,6 +2010,10 @@ static SKDIRBinding bto_build_binding(const BTOASTNode* node) {
 			: bto_build_attribute_number(attr, 0);
 		binding.index = (SKDUint8)bto_build_attribute_number(attr, 1);
 	}
+	const BTOASTNode* const format = bto_ast_attr(node, BTO_ATTR_FORMAT);
+	if (format) {
+		binding.format = (SKDUint8)bto_build_attribute_number(format, 0);
+	}
 	if (binding.kind == SKD_IR_BIND_CONSTANT && bto_ast_attr(node, BTO_ATTR_HEAP)) {
 		binding.kind = SKD_IR_BIND_HEAP;
 	}
@@ -2035,6 +2039,7 @@ static SKDBool bto_build_bound_equal(const void* udata, SKDUint32 id, const void
 	const SKDIRGlobal* const want = (const SKDIRGlobal*)key;
 	return global->symbol.type == want->symbol.type && global->binding.kind == want->binding.kind
 	    && global->binding.number == want->binding.number
+	    && global->binding.format == want->binding.format
 	    && skd_string_equal(global->symbol.name, want->symbol.name);
 }
 
@@ -2050,6 +2055,7 @@ static SKDUint32 bto_build_bound(BTOBuild* build, const BTOASTNode* field, SKDIR
 	const SKDUint64 hash = skd_hash_string(SKD_HASH_SEED, name);
 	SKDUint64 key = skd_hash_u64(hash, skd_hash_key(want.symbol.type));
 	key = skd_hash_u32(skd_hash_u32(key, binding.kind), binding.number);
+	key = skd_hash_u32(key, binding.format);
 	if (skd_table_find(&build->bound, key, bto_build_bound_equal, build, &want, &found)) {
 		return found;
 	}

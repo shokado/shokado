@@ -25,6 +25,7 @@ BTO(STORAGE,          "storage",          BTO_AST_ON_FIELD,                     
 BTO(CONSTANT,         "constant",         BTO_AST_ON_FIELD,                                                      NONE,     1, 1,                 U32,         NONE)
 BTO(IMMEDIATE,        "immediate",        BTO_AST_ON_FIELD,                                                      NONE,     1, 1,                 U32,         NONE)
 BTO(IMAGE,            "image",            BTO_AST_ON_FIELD,                                                      NONE,     1, 1,                 U32,         NONE)
+BTO(FORMAT,           "format",           BTO_AST_ON_FIELD,                                                      NONE,     1, 1,                 FORMAT,      NONE)
 BTO(TEXTURE,          "texture",          BTO_AST_ON_FIELD,                                                      NONE,     1, 1,                 U32,         NONE)
 BTO(SAMPLER,          "sampler",          BTO_AST_ON_FIELD,                                                      NONE,     1, 1,                 U32,         NONE)
 

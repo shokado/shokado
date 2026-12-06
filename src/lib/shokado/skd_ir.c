@@ -2845,6 +2845,16 @@ const SKDString SKD_IR_SAMPLINGS[] = {
 #include "tab/ir_sampling.inl"
 };
 
+const SKDString SKD_IR_FORMATS[] = {
+#define SKD(name, text, ...) SKD_STRING_INIT(text),
+#include "tab/ir_format.inl"
+};
+
+static const SKDScalarKind SKD_IR_FORMAT_TEXELS[] = {
+#define SKD(name, text, spirv, glsl, es, texel) SKD_SCALAR_KIND_##texel,
+#include "tab/ir_format.inl"
+};
+
 static const SKDBool SKD_IR_INTERPOLATE_SAMPLED[] = {
 #define SKD(name, text, glsl, spirv, air, sampled, ...) sampled,
 #include "tab/ir_interpolate.inl"
@@ -2852,6 +2862,18 @@ static const SKDBool SKD_IR_INTERPOLATE_SAMPLED[] = {
 
 SKDBool skd_ir_is_sampled(SKDIRInterpolate interpolate) {
 	return SKD_IR_INTERPOLATE_SAMPLED[interpolate];
+}
+
+SKDBool skd_ir_format_fits(SKDIRFormat format, const SKDType* image) {
+	const SKDScalarType texel = skd_type_texel(image);
+	return format != SKD_IR_FORMAT_NONE && image->kind == SKD_TYPE_KIND_IMAGE
+	    && image->as.image.kind == SKD_IMAGE_STORAGE && texel.bits == 32
+	    && texel.kind == SKD_IR_FORMAT_TEXELS[format];
+}
+
+SKDBool skd_ir_format_atomic(SKDIRFormat format) {
+	return format == SKD_IR_FORMAT_NONE || format == SKD_IR_FORMAT_R32FLOAT
+	    || format == SKD_IR_FORMAT_R32SINT || format == SKD_IR_FORMAT_R32UINT;
 }
 
 SKDString skd_ir_stage_name(SKDIRStage stage) {
@@ -3268,6 +3290,9 @@ static void skd_ir_print_binding(SKDStream* stream, SKDIRBinding binding) {
 	}
 	if (binding.kind == SKD_IR_BIND_LOCATION && binding.sampling != SKD_IR_SAMPLING_CENTER) {
 		skd_fmt(stream, " {}", SKD_IR_SAMPLINGS[binding.sampling]);
+	}
+	if (binding.format != SKD_IR_FORMAT_NONE) {
+		skd_fmt(stream, " {}", SKD_IR_FORMATS[binding.format]);
 	}
 }
 

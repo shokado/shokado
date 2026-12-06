@@ -68,6 +68,11 @@ static const SKDString SKD_GEN_BTO_SAMPLINGS[] = {
 #include "tab/ir_sampling.inl"
 };
 
+static const SKDString SKD_GEN_BTO_FORMATS[] = {
+#define SKD(name, ...) SKD_STRING_INIT("SKD_IR_FORMAT_" #name),
+#include "tab/ir_format.inl"
+};
+
 static const SKDString SKD_GEN_BTO_SCALARS[] = {
 #define SKD(name, ...) SKD_STRING_INIT("SKD_SCALAR_KIND_" #name),
 #include "tab/scalar_kind.inl"
@@ -405,6 +410,10 @@ static void skd_gen_bto_write_globals(SKDGenBTO* gen) {
 		if (global->storage == SKD_IR_STORAGE_BOUND) {
 			skd_gen_bto_line(gen, "g->binding.kind = {};\n", SKD_GEN_BTO_BINDS[global->binding.kind]);
 			skd_gen_bto_line(gen, "g->binding.number = {};\n", global->binding.number);
+		}
+		if (global->binding.format != SKD_IR_FORMAT_NONE) {
+			const SKDString format = SKD_GEN_BTO_FORMATS[global->binding.format];
+			skd_gen_bto_line(gen, "g->binding.format = {};\n", format);
 		}
 		if (n_data != 0) {
 			skd_gen_bto_line(gen, "static const SKDUint64 D[] = {{\n");
@@ -765,8 +774,9 @@ static void skd_gen_bto_write_bindings_(SKDGenBTO* gen, SKDIRBindings bindings, 
 		const SKDString kind = SKD_GEN_BTO_BINDS[binding->kind];
 		const SKDString mode = SKD_GEN_BTO_INTERPOLATES[binding->interpolate];
 		const SKDString sampling = SKD_GEN_BTO_SAMPLINGS[binding->sampling];
-		skd_gen_bto_line(gen, "\t{{ {}, {}, {}, {}, {} }},\n", binding->number, kind, mode,
-			binding->index, sampling);
+		const SKDString format = SKD_GEN_BTO_FORMATS[binding->format];
+		skd_gen_bto_line(gen, "\t{{ {}, {}, {}, {}, {}, {} }},\n", binding->number, kind, mode,
+			binding->index, sampling, format);
 	}
 	skd_gen_bto_line(gen, "}};\n");
 	skd_gen_bto_line(gen,

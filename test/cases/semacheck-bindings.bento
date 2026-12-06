@@ -39,6 +39,18 @@ fn gather(cs: Buffers) {
 	cs.canvas[0, 0] = cs.tint;
 }
 
+struct Formatted {
+	[[image(0), format(.Rgba8Uint)]] canvas: [image; 2]f32, // error: '.Rgba8Uint' does not hold the texels of '[image; 2]f32'
+	[[storage(0), format(.R32Float)]] values: [array; 4]f32, // error: only an image has a format
+	[[image(1), format(.Rgba16Sfloat)]] mask: [image; 2]f32, // error: 'Format' has no enumerator 'Rgba16Sfloat'; did you mean 'Rgba16Float'?
+}
+
+[[stage(.Compute), workgroup_size(1)]]
+fn formatted(cs: Formatted) {
+	cs.canvas[0, 0] = f32x4 { 1, 0, 0, 1 };
+	cs.values[0] = 1.0;
+}
+
 struct Mesh { [[attribute(0)]] position: f32x4, [[attribute(1)]] uv: f32x2, }
 struct Varyings { [[position]] position: f32x4, [[location(0)]] uv: f32x2, }
 
