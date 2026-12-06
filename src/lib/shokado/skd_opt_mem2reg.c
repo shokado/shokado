@@ -330,6 +330,9 @@ static void skd_opt_promote_function(SKDIRPass* pass) {
 	if (n_slots == 0) {
 		return;
 	}
+	// Promoted allocas become undefs where they stand, so the allocas left in memory have to be
+	// put back at the top of the body when the edits end.
+	pass->editor.rewritten = true;
 	promote->current = SKD_ALLOC_ARRAY(ctx, allocator, SKDIROperand, n_slots + 1, true);
 	promote->seen = SKD_ALLOC_ARRAY(ctx, allocator, SKDUint32, n_slots + 1, true);
 	promote->merge_at = SKD_ALLOC_ARRAY(ctx, allocator, SKDLength, n_slots + 1, true);
