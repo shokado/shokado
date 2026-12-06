@@ -361,6 +361,14 @@ static const SKDString SKD_GLSL_FORMATS[] = {
 };
 
 static const struct {
+	SKDString qualifier;
+	SKDBool   extended;
+} SKD_GLSL_IMAGE_FORMATS[] = {
+#define SKD(name, text, spirv, glsl, extended, ...) { SKD_STRING_INIT(", " glsl), extended },
+#include "tab/ir_format.inl"
+};
+
+static const struct {
 	SKDString       names[2];
 	SKDGenExtension subgroup;
 } SKD_GLSL_SCALARS[] = {
@@ -1804,9 +1812,9 @@ static void skd_glsl_main(SKDGLSL* glsl) {
 
 // layout(binding = 1) uniform writeonly image2D image_1;
 //
-// Images that are only written need no format, and images atomics use take the format of their
-// texels. Reading any other requires GL_EXT_shader_image_load_formatted. Unused images are not
-// declared.
+// Images take their declared format. Images that are only written need no format, and images
+// atomics use take the format of their texels. Reading any other requires
+// GL_EXT_shader_image_load_formatted. Unused images are not declared.
 static void skd_glsl_images(SKDGLSL* glsl) {
 	const SKDIRModule* const module = glsl->base.module;
 	const SKDBool es = glsl->base.options->es;
@@ -1823,9 +1831,17 @@ static void skd_glsl_images(SKDGLSL* glsl) {
 		const SKDBool sampled = binding.kind == SKD_IR_BIND_TEXTURE;
 		const SKDBool shadow = (glsl->samples[i] & SKD_IR_SAMPLE_COMPARED) != 0;
 		const SKDBool formatted = (glsl->uses[i] & 8) != 0;
-		const SKDBool unformatted = !sampled && !formatted && (access & 1) != 0;
+		const SKDIRFormat declared = (SKDIRFormat)binding.format;
+		const SKDBool unformatted = !sampled && !formatted && declared == SKD_IR_FORMAT_NONE
+		                         && (access & 1) != 0;
 		const SKDScalarKind texel = skd_type_texel(global->symbol.type).kind;
-		const SKDString format = formatted ? SKD_GLSL_FORMATS[texel] : SKD_STRING("");
+		const SKDString format = declared != SKD_IR_FORMAT_NONE
+			? SKD_GLSL_IMAGE_FORMATS[declared].qualifier
+			: (formatted ? SKD_GLSL_FORMATS[texel] : SKD_STRING(""));
+		if (formatted && !skd_ir_format_atomic(declared)) {
+			skd_glsl_fail(glsl, "atomics need an image of one 32-bit channel, not '.{}'",
+				SKD_IR_FORMATS[declared]);
+		}
 		const SKDImageType image = global->symbol.type->as.image;
 		if (es) {
 			if (image.dimensions == 1) {
@@ -1838,6 +1854,8 @@ static void skd_glsl_images(SKDGLSL* glsl) {
 				skd_glsl_fail(glsl, "GLSL ES 3.10 has no layered multisampled textures");
 			} else if (unformatted) {
 				skd_glsl_fail(glsl, "GLSL ES cannot read an image that has no format");
+			} else if (SKD_GLSL_IMAGE_FORMATS[declared].extended) {
+				skd_glsl_fail(glsl, "GLSL ES has no image format '.{}'", SKD_IR_FORMATS[declared]);
 			}
 		}
 		skd_glsl_require(glsl, SKD_GEN_EXT_FORMATTED, unformatted);

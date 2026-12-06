@@ -387,7 +387,7 @@ TEST_ENTRIES = entries('''
 	optifconv-ternary:main.comp glsl-sampled:paint.frag glsl-sampled:simple.frag
 	glsl-sampled:layers.frag glsl-sampled:stack.comp glsl-sampled:resolve.frag
 	glsl-sampled:single.frag glsl-sampled:copy.comp glsl-sampled:fetch.frag
-	spirv-bindings:every.comp spirv-bindless:fetch.frag lower-idot:dots.comp
+	spirv-bindings:every.comp spirv-bindless:fetch.frag lower-idot:dots.comp image-formats:copy.comp
 	lower-classify:tests.comp context-builtin:swap.comp context-builtin:shade.frag
 	context-builtin:project.vert context-data:main.comp vertex-clip:cover.vert
 	vertex-clip:paint.frag air-kernel:twice.comp air-kernel:ops.comp air-kernel:locals.comp
@@ -1010,6 +1010,33 @@ def input_limit():
 		else:
 			expect.fails(bto_c, '-o', NULL, '-', stdin=text,
 				error='entry points can have at most %d inputs, not %d' % (PARAMS, n))
+
+
+# A declared image format is written in the SPIR-V image type and the GLSL layout, so no image
+# needs a capability or extension to be read without a format. GLSL ES has fewer formats, and
+# atomics need one 32-bit channel.
+@test
+def image_formats():
+	sbc = compile('image-formats', name='formats')
+	expect(skd_dis(sbc, '-o', '-')).has(r'bound image 0 Rgba16Float')
+	if found('spirv-dis'):
+		module = expect(spirv_dis(spirv(work('formats.spv'), 'vulkan1.0', '--entry=copy', sbc)))
+		for format in ('Rgba16f', 'Rg32f', 'Rgba8i', 'R32ui'):
+			module.count(r'OpTypeImage %%\w+ 2D 0 0 0 2 %s$' % format, 1)
+		module.lacks(r'WithoutFormat')
+	glsl = expect(skd_llc('--entry=copy', sbc, '-o', '-'))
+	for binding, format in ((0, 'rgba16f'), (1, 'rg32f'), (2, 'rgba8i'), (3, 'r32ui')):
+		glsl.count(r'^layout\(binding = %d, %s\) ' % (binding, format), 1)
+	glsl.lacks(r'GL_EXT_shader_image_load_formatted')
+	plain = expect(skd_llc('--entry=every', compile('spirv-bindings', name='plain'), '-o', '-'))
+	plain.has(r'^layout\(binding = 0\) uniform sampler2D texture_0;')
+	plain.has(r'^layout\(binding = 0\) uniform writeonly image2D image_0;')
+	expect(skd_llc('--es', '--entry=fill', sbc, '-o', '-')).has(r'^layout\(binding = 0, rgba8\) ')
+	expect.says(skd_llc, '--es', '--entry=copy', sbc, '-o', NULL,
+		error=r"GLSL ES has no image format '\.Rg32Float'")
+	for target in (['--target=glsl'], ['--target=spirv']):
+		expect.says(skd_llc, *target, '--entry=bump', sbc, '-o', NULL,
+			error=r"atomics need an image of one 32-bit channel, not '\.Rgba32Uint'")
 
 
 @test

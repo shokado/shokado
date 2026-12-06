@@ -110,6 +110,7 @@ enum SKDSPIRVCapability {
 	SKD_SPV_IMAGE1D                  = 44,
 	SKD_SPV_SAMPLED_CUBE_ARRAY       = 45,
 	SKD_SPV_IMAGE_MS_ARRAY           = 48,
+	SKD_SPV_EXTENDED_FORMATS         = 49, // StorageImageExtendedFormats
 	SKD_SPV_READ_WITHOUT_FORMAT      = 55, // StorageImageReadWithoutFormat
 	SKD_SPV_WRITE_WITHOUT_FORMAT     = 56, // StorageImageWriteWithoutFormat
 	SKD_SPV_DOT_INPUT_ALL            = 6016,
@@ -305,6 +306,14 @@ static const SKDUint32 SKD_SPIRV_STAGES[] = {
 static const SKDUint8 SKD_SPIRV_FORMATS[] = {
 #define SKD(name, spirv_format, glsl_format) spirv_format,
 #include "tab/scalar_kind.inl"
+};
+
+static const struct {
+	SKDUint8 format;
+	SKDBool  extended;
+} SKD_SPIRV_IMAGE_FORMATS[] = {
+#define SKD(name, text, spirv, glsl, extended, ...) { spirv, extended },
+#include "tab/ir_format.inl"
 };
 
 static const SKDSPIRVEnvironment SKD_SPIRV_ENVIRONMENTS[] = {
@@ -2809,6 +2818,9 @@ static void skd_spirv_bound(SKDSPIRV* spirv, SKDUint32 index, SKDIRValue value) 
 			alias.as.image.kind = SKD_IMAGE_SAMPLED;
 		}
 		const SKDUint32 opaque = skd_spirv_opaque(spirv, &alias, spirv->formats[index], compared);
+		if (SKD_SPIRV_IMAGE_FORMATS[binding.format].extended) {
+			skd_spirv_declare_capability(spirv, SKD_SPV_EXTENDED_FORMATS);
+		}
 		skd_spirv_bind(spirv, index, SKD_SPV_UNIFORM_CONSTANT, opaque);
 	}
 	const SKDUint32 variable = spirv->variable_of[index];
@@ -2924,7 +2936,14 @@ static void skd_spirv_scan(void* udata, SKDIRInst* inst) {
 		const SKDIRInst* const image = skd_ir_value_def(fn, source);
 		if (image && skd_ir_opcode(image) == SKD_IR_GLOBAL) {
 			const SKDType* const type = skd_ir_value_type(fn, source);
-			spirv->formats[skd_ir_index(image, 0)] = SKD_SPIRV_FORMATS[skd_type_texel(type).kind];
+			const SKDUint32 index = skd_ir_index(image, 0);
+			const SKDIRGlobal* const global = skd_slice_load(spirv->base.module->globals, index);
+			const SKDIRFormat declared = (SKDIRFormat)global->binding.format;
+			if (!skd_ir_format_atomic(declared)) {
+				skd_spirv_fail(spirv, "atomics need an image of one 32-bit channel, not '.{}'",
+					SKD_IR_FORMATS[declared]);
+			}
+			spirv->formats[index] = SKD_SPIRV_FORMATS[skd_type_texel(type).kind];
 		}
 	}
 }
@@ -3051,6 +3070,10 @@ static void skd_spirv_init(SKDSPIRV* spirv) {
 	skd_vec_resize(ctx, spirv->access, n_globals);
 	skd_vec_resize(ctx, spirv->samples, n_globals);
 	skd_vec_resize(ctx, spirv->formats, n_globals);
+	for skd_slice_enumerate(i, base->module->globals) {
+		const SKDIRGlobal* const global = skd_slice_load(base->module->globals, i);
+		spirv->formats[i] = SKD_SPIRV_IMAGE_FORMATS[global->binding.format].format;
+	}
 	skd_vec_resize(ctx, spirv->functions, skd_slice_length(base->module->functions));
 	skd_generator_find_entry(base, SKD_STRING("SPIR-V"), SKD_STATUS_INVALID);
 }

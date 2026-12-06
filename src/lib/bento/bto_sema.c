@@ -70,6 +70,7 @@ enum BTOSemaType {
 	BTO_SEMA_TYPE_SAMPLING, BTO_SEMA_TYPE_MATH, BTO_SEMA_TYPE_SIZE, BTO_SEMA_TYPE_OPCODE,
 	BTO_SEMA_TYPE_INTRINSIC,
 	BTO_SEMA_TYPE_INDEX, BTO_SEMA_TYPE_OPERAND, BTO_SEMA_TYPE_LAYOUT, BTO_SEMA_TYPE_DEPTH,
+	BTO_SEMA_TYPE_FORMAT,
 	BTO_SEMA_TYPE_COUNT
 };
 typedef enum BTOSemaType BTOSemaType;
@@ -8244,6 +8245,16 @@ static void bto_sema_check_binding(BTOSema* sema, SKDTable* slots, BTOASTNodes f
 	} else if (heap && !skd_type_heap(have) && bto_sema_intact(have)) {
 		bto_sema_error(sema, written, "a heap struct can only contain resources or samplers");
 	}
+	const BTOASTNode* const format = bto_ast_attr(field, BTO_ATTR_FORMAT);
+	SKDUint64 texels = 0;
+	if (format && kind != SKD_IR_BIND_IMAGE) {
+		bto_sema_error(sema, format, "only an image has a format");
+	} else if (format && bto_ast_find_arg_value(format, 0, 0, &from, &texels)
+	        && !skd_ir_format_fits((SKDIRFormat)texels, have))
+	{
+		bto_sema_error(sema, from, "'.{}' does not hold the texels of '{}'", SKD_IR_FORMATS[texels],
+			have);
+	}
 	const SKDUint32 number = system ? (SKDUint32)builtin : (SKDUint32)(args[0] + args[1]);
 	if (!skd_ir_bind_occupy(sema->ctx, slots, kind, number, have, idx, &other)) {
 		const SKDString name = bto_ast_ref(skd_slice_load(fields, other))->name;
@@ -9292,7 +9303,8 @@ static const struct {
 	{ SKD_STRING_INIT("ColorIndex"), SKD_NULLPTR, 0, 0, 0, 1 },
 	{ SKD_STRING_INIT("Operand"), SKD_NULLPTR, 0, 0, 1, 0xffffu },
 	{ SKD_STRING_INIT("Layout"), BTO_SEMA_LAYOUTS, 1, SKD_COUNTOF(BTO_SEMA_LAYOUTS), 0, 0 },
-	{ SKD_STRING_INIT("Depth"), BTO_SEMA_DEPTHS, 0, SKD_COUNTOF(BTO_SEMA_DEPTHS), 0, 0 }
+	{ SKD_STRING_INIT("Depth"), BTO_SEMA_DEPTHS, 0, SKD_COUNTOF(BTO_SEMA_DEPTHS), 0, 0 },
+	{ SKD_STRING_INIT("Format"), SKD_IR_FORMATS, 1, SKD_IR_FORMAT_COUNT, 0, 0 }
 };
 
 SKD_STATIC_ASSERT(SKD_COUNTOF(BTO_SEMA_ARG_TYPES) == BTO_SEMA_TYPE_COUNT - BTO_SEMA_TYPE_STAGE,

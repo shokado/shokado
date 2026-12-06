@@ -10,7 +10,7 @@ typedef struct Mutation Mutation;
 
 enum Field {
 	STAGES, SCOPE, MODES, INPUT, OUTPUT, BINDING, GLOBAL, STORE, OPCODE, OPERAND, ARGUMENT, BLOCK,
-	TUPLE, NAME, TYPE, PRIMITIVE, UNBOUND, EDGE, ARITY
+	TUPLE, NAME, TYPE, PRIMITIVE, UNBOUND, EDGE, ARITY, FORMAT
 };
 
 enum Fold { LANES, SELECT, LOGIC };
@@ -68,6 +68,8 @@ static const Mutation VERIFY_MUTATIONS[] = {
 	VERIFY_MUTATION(0, "paint", UNBOUND, 0, SKD_IR_BIND_STORAGE,
 		"its binding: is set on a global that isn't bound"),
 	VERIFY_MUTATION(0, "fill", STORE, 0, SKD_IR_BIND_COUNT, "its binding: doesn't fit its type"),
+	VERIFY_MUTATION(0, "fill", FORMAT, 0, SKD_IR_FORMAT_R32FLOAT,
+		"its binding: doesn't fit its type"),
 	VERIFY_MUTATION(2, "fib", TYPE, 0, 0, "in @fib, its type: is damaged or not a function's"),
 	VERIFY_MUTATION(3, "scan", EDGE, 0, 0, "phi: has a value from an untaken edge"),
 	VERIFY_MUTATION(4, "scaled", PRIMITIVE, 0, SKD_IR_FSIN, "it: is an instance and a primitive"),
@@ -206,7 +208,8 @@ static SKDBool verify_mutate(SKDIRModule* module, SKDContext* ctx, const Mutatio
 	const SKDType** slot = SKD_NULLPTR;
 	SKDType type = skd_type_void();
 	SKDSequentialType array;
-	if (!fn || (!global && (mutation->field == BINDING || mutation->field == STORE))
+	if (!fn || (!global && (mutation->field == BINDING || mutation->field == STORE
+	                     || mutation->field == FORMAT))
 	 || (!unbound && mutation->field == UNBOUND))
 	{
 		return false;
@@ -230,6 +233,7 @@ static SKDBool verify_mutate(SKDIRModule* module, SKDContext* ctx, const Mutatio
 	case MODES: fn->modes = (SKDUint8)mutation->value; return true;
 	case INPUT: skd_slice_addr(fn->inputs, mutation->index)->number = mutation->value; return true;
 	case BINDING: global->binding.number = mutation->value; return true;
+	case FORMAT: global->binding.format = (SKDUint8)mutation->value; return true;
 	case OUTPUT: skd_slice_addr(fn->outputs, mutation->index)->number = mutation->value; return true;
 	case GLOBAL: {
 		const SKDIRInst* const inst = verify_first(fn, SKD_IR_GLOBAL);
@@ -1171,6 +1175,29 @@ static SKDBool verify_untrusted_instance(Suite* suite) {
 	    || suite_fail(suite, "an instance of a damaged template: wanted '{}'", MESSAGE);
 }
 
+// Formats of bound images survive the IR image, and each must hold its image's texels.
+static SKDBool verify_formats(Suite* suite) {
+	static const SKDString PATH = SKD_STRING_INIT("cases/image-formats.bento");
+	static const Mutation MUTATIONS[] = {
+		VERIFY_MUTATION(0, "copy", FORMAT, 0, SKD_IR_FORMAT_RGBA8SINT,
+			"its binding: doesn't fit its type"),
+		VERIFY_MUTATION(0, "copy", FORMAT, 0, SKD_IR_FORMAT_COUNT,
+			"its binding: doesn't fit its type")
+	};
+	SKDIRModule* built = SKD_NULLPTR;
+	SuiteModules modules;
+	SKDString bytes;
+	suite_modules_init(&modules, &suite->host.context);
+	SKDBool ok = suite_build(suite, &modules, PATH, &built) == SKD_STATUS_OK
+	          && suite_write_image(suite, built, &bytes) == SKD_STATUS_OK
+	          && verify_check(suite, bytes, SKD_NULLPTR);
+	for (SKDLength n = SKD_COUNTOF(MUTATIONS), i = 0; ok && i < n; i++) {
+		ok = verify_check(suite, bytes, &MUTATIONS[i]);
+	}
+	suite_modules_fini(&modules);
+	return ok;
+}
+
 // Arrays of 0 values are unsized and only allowed behind references.
 static SKDBool verify_unsized(Suite* suite, SKDUint64 count, SKDString message) {
 	SKDContext* const ctx = &suite->host.context;
@@ -1270,6 +1297,7 @@ static SKDBool verify_test(Suite* suite) {
 	  && verify_kind_parts(suite, SKD_TYPE_KIND_VECTOR)
 	  && verify_kind_parts(suite, SKD_TYPE_KIND_ARRAY)
 	  && verify_untrusted_instance(suite)
+	  && verify_formats(suite)
 	  && verify_unsized(suite, 4, SKD_STRING(""))
 	  && verify_unsized(suite, 0,
 	                    SKD_STRING("undef: has operands or results its opcode does not allow"))

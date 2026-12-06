@@ -1,0 +1,39 @@
+// Storage images with declared formats. SPIR-V writes each format in the image type and GLSL in the
+// layout, so no image needs a capability or extension to be read without one. Atomics need a format
+// of one 32-bit channel.
+
+import std;
+
+struct Images {
+	[[image(0), format(.Rgba16Float)]] canvas: [image; 2]f32,
+	[[image(1), format(.Rg32Float)]]   wide:   [image; 2]f32,
+	[[image(2), format(.Rgba8Sint)]]   shifts: [image; 2]i32,
+	[[image(3), format(.R32Uint)]]     counts: [image; 2]u32,
+}
+
+[[stage(.Compute), workgroup_size(8, 8)]]
+fn copy(cs: Images) with (t: std::Dispatch) {
+	let at = t.thread.id.xy as i32x2;
+	cs.canvas[...at] = f32x4 { cs.wide[...at].xy, cs.shifts[...at].x as f32, 1.0 };
+	std::atomic_add(std::texel(cs.counts, at), 1, .Dispatch, 0);
+}
+
+struct Portable {
+	[[image(0), format(.Rgba8Unorm)]] canvas: [image; 2]f32,
+	[[image(1), format(.R32Float)]]   depth:  [image; 2]f32,
+}
+
+[[stage(.Compute), workgroup_size(8, 8)]]
+fn fill(cs: Portable) with (t: std::Dispatch) {
+	let at = t.thread.id.xy as i32x2;
+	cs.canvas[...at] = f32x4 { cs.depth[...at].x, 0.0, 0.0, 1.0 };
+}
+
+struct Wide {
+	[[image(0), format(.Rgba32Uint)]] counts: [image; 2]u32,
+}
+
+[[stage(.Compute), workgroup_size(1)]]
+fn bump(cs: Wide) {
+	std::atomic_add(std::texel(cs.counts, i32x2 { 0, 0 }), 1, .Dispatch, 0);
+}

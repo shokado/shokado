@@ -1738,7 +1738,7 @@ static SKDUint64 skd_llvmbc_outer(SKDLLVMBCGen* gen, SKDUint64 key, const SKDTyp
 	} else if (global && (main || !(flags & SKD_LLVMBC_HIDDEN_GLOBALS))) {
 		return gen->target->bind(gen->udata, index, type, value);
 	} else if (!global && (main || !(flags & SKD_LLVMBC_HIDDEN_CONTEXTS))) {
-		const SKDIRBinding context = { (SKDUint32)key, SKD_IR_BIND_CONTEXT, 0, 0, 0 };
+		const SKDIRBinding context = { (SKDUint32)key, SKD_IR_BIND_CONTEXT, 0, 0, 0, 0 };
 		return gen->target->lower_argument(gen->udata, context, type, value);
 	}
 	const SKDUint64 name = skd_hash_u64(skd_hash_u64(SKD_HASH_SEED, gen->body.hidden.first), key);

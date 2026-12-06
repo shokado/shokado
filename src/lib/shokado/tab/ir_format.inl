@@ -1,0 +1,51 @@
+// Formats of storage images, with the SPIR-V image format, the GLSL layout qualifier, whether the
+// format is extended, and the kind of texel the image holds. Extended formats need the SPIR-V
+// capability StorageImageExtendedFormats, and GLSL ES has none of them. NONE leaves the format to
+// each target.
+// SKD(name, text, spirv, glsl, extended, texel)
+#ifndef SKD
+#define SKD(...)
+#endif
+
+SKD(NONE,          "",              0,  "",               0, BOOL)
+SKD(RGBA32FLOAT,   "Rgba32Float",   1,  "rgba32f",        0, FLOAT)
+SKD(RGBA16FLOAT,   "Rgba16Float",   2,  "rgba16f",        0, FLOAT)
+SKD(R32FLOAT,      "R32Float",      3,  "r32f",           0, FLOAT)
+SKD(RGBA8UNORM,    "Rgba8Unorm",    4,  "rgba8",          0, FLOAT)
+SKD(RGBA8SNORM,    "Rgba8Snorm",    5,  "rgba8_snorm",    0, FLOAT)
+SKD(RG32FLOAT,     "Rg32Float",     6,  "rg32f",          1, FLOAT)
+SKD(RG16FLOAT,     "Rg16Float",     7,  "rg16f",          1, FLOAT)
+SKD(RG11B10UFLOAT, "Rg11b10Ufloat", 8,  "r11f_g11f_b10f", 1, FLOAT)
+SKD(R16FLOAT,      "R16Float",      9,  "r16f",           1, FLOAT)
+SKD(RGBA16UNORM,   "Rgba16Unorm",   10, "rgba16",         1, FLOAT)
+SKD(RGB10A2UNORM,  "Rgb10a2Unorm",  11, "rgb10_a2",       1, FLOAT)
+SKD(RG16UNORM,     "Rg16Unorm",     12, "rg16",           1, FLOAT)
+SKD(RG8UNORM,      "Rg8Unorm",      13, "rg8",            1, FLOAT)
+SKD(R16UNORM,      "R16Unorm",      14, "r16",            1, FLOAT)
+SKD(R8UNORM,       "R8Unorm",       15, "r8",             1, FLOAT)
+SKD(RGBA16SNORM,   "Rgba16Snorm",   16, "rgba16_snorm",   1, FLOAT)
+SKD(RG16SNORM,     "Rg16Snorm",     17, "rg16_snorm",     1, FLOAT)
+SKD(RG8SNORM,      "Rg8Snorm",      18, "rg8_snorm",      1, FLOAT)
+SKD(R16SNORM,      "R16Snorm",      19, "r16_snorm",      1, FLOAT)
+SKD(R8SNORM,       "R8Snorm",       20, "r8_snorm",       1, FLOAT)
+SKD(RGBA32SINT,    "Rgba32Sint",    21, "rgba32i",        0, SINT)
+SKD(RGBA16SINT,    "Rgba16Sint",    22, "rgba16i",        0, SINT)
+SKD(RGBA8SINT,     "Rgba8Sint",     23, "rgba8i",         0, SINT)
+SKD(R32SINT,       "R32Sint",       24, "r32i",           0, SINT)
+SKD(RG32SINT,      "Rg32Sint",      25, "rg32i",          1, SINT)
+SKD(RG16SINT,      "Rg16Sint",      26, "rg16i",          1, SINT)
+SKD(RG8SINT,       "Rg8Sint",       27, "rg8i",           1, SINT)
+SKD(R16SINT,       "R16Sint",       28, "r16i",           1, SINT)
+SKD(R8SINT,        "R8Sint",        29, "r8i",            1, SINT)
+SKD(RGBA32UINT,    "Rgba32Uint",    30, "rgba32ui",       0, UINT)
+SKD(RGBA16UINT,    "Rgba16Uint",    31, "rgba16ui",       0, UINT)
+SKD(RGBA8UINT,     "Rgba8Uint",     32, "rgba8ui",        0, UINT)
+SKD(R32UINT,       "R32Uint",       33, "r32ui",          0, UINT)
+SKD(RGB10A2UINT,   "Rgb10a2Uint",   34, "rgb10_a2ui",     1, UINT)
+SKD(RG32UINT,      "Rg32Uint",      35, "rg32ui",         1, UINT)
+SKD(RG16UINT,      "Rg16Uint",      36, "rg16ui",         1, UINT)
+SKD(RG8UINT,       "Rg8Uint",       37, "rg8ui",          1, UINT)
+SKD(R16UINT,       "R16Uint",       38, "r16ui",          1, UINT)
+SKD(R8UINT,        "R8Uint",        39, "r8ui",           1, UINT)
+
+#undef SKD

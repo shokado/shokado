@@ -514,7 +514,7 @@ static SKDUint64 skd_air_lower_argument(void* udata, SKDIRBinding binding, const
 // A 'constant uchar*', as Metal binds bytes with setBytes.
 static SKDUint64 skd_air_immediates(SKDAIR* air) {
 	if (!air->immediates) {
-		const SKDIRBinding block = { 0, SKD_IR_BIND_IMMEDIATE, 0, 0, 0 };
+		const SKDIRBinding block = { 0, SKD_IR_BIND_IMMEDIATE, 0, 0, 0, 0 };
 		air->immediates = skd_air_arg(air, block, &SKD_TYPE_U8, false, false);
 	}
 	return air->immediates;
