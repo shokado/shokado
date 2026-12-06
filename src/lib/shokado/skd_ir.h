@@ -341,7 +341,8 @@ typedef enum SKDIRDirection SKDIRDirection;
 enum SKDIRMode {
 	SKD_IR_MODE_EARLY_DEPTH   = 1u << 0,
 	SKD_IR_MODE_DEPTH_GREATER = 1u << 1,
-	SKD_IR_MODE_DEPTH_LESS    = 1u << 2
+	SKD_IR_MODE_DEPTH_LESS    = 1u << 2,
+	SKD_IR_MODE_INVARIANT     = 1u << 3  // the position output is invariant
 };
 typedef enum SKDIRMode SKDIRMode;
 

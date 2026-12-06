@@ -14,6 +14,7 @@ BTO(CONST,            "const",            BTO_AST_ON_FN,                        
 BTO(OPERAND,          "operand",          BTO_AST_ON_STRUCT,                                                     NONE,     1, 1,                 OPERAND,     NONE)
 BTO(LAYOUT,           "layout",           BTO_AST_ON_STRUCT,                                                     NONE,     1, 1,                 LAYOUT,      NONE)
 BTO(INTERPOLATE,      "interpolate",      BTO_AST_ON_FIELD,                                                      NONE,     1, 2,                 INTERPOLATE, SAMPLING)
+BTO(INVARIANT,        "invariant",        BTO_AST_ON_FIELD,                                                      NONE,     0, 0,                 NONE,        NONE)
 BTO(MATH,             "math",             BTO_AST_ON_FN | BTO_AST_ON_ENTRY | BTO_AST_ON_BLOCK,                   NONE,     0, SKD_IR_FAST_COUNT, MATH,        MATH)
 BTO(INLINE,           "inline",           BTO_AST_ON_FN,                                                         NONE,     1, 1,                 B32,         NONE)
 BTO(HEAP,             "heap",             BTO_AST_ON_FIELD,                                                      NONE,     0, 0,                 NONE,        NONE)

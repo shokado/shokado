@@ -8165,6 +8165,7 @@ static void bto_sema_check_binding(BTOSema* sema, SKDTable* slots, BTOASTNodes f
 	const SKDType* const have = field->resolved;
 	const BTOASTNode* const written = bto_ast_expr(field)->type;
 	const BTOASTNode* const interpolate = bto_ast_attr(field, BTO_ATTR_INTERPOLATE);
+	const BTOASTNode* const invariant = bto_ast_attr(field, BTO_ATTR_INVARIANT);
 	const BTOASTNode* const heap = bto_ast_attr(field, BTO_ATTR_HEAP);
 	const BTOASTDecl* const decl = bto_ast_decl(field);
 	const SKDIRBind kind = (SKDIRBind)decl->bind;
@@ -8233,6 +8234,9 @@ static void bto_sema_check_binding(BTOSema* sema, SKDTable* slots, BTOASTNodes f
 	{
 		bto_sema_error(sema, from, "'.{}' cannot be used with '.{}'", SKD_IR_INTERPOLATES[args[2]],
 			SKD_IR_SAMPLINGS[args[3]]);
+	}
+	if (invariant && (!position || !output)) {
+		bto_sema_error(sema, invariant, "only a position output is invariant");
 	}
 	if (!heap && have->kind == SKD_TYPE_KIND_STRUCT && skd_type_is_runtime_sized(have)) {
 		bto_sema_error(sema, written, "'{}' ends in an unsized array and can only be bound as a heap",

@@ -1,4 +1,5 @@
-// The base vertex and instance, the layer written by a vertex shader, and depth only moved one way.
+// The base vertex and instance, the layer written by a vertex shader, an invariant position, and
+// depth only moved one way.
 
 import std;
 
@@ -20,6 +21,15 @@ struct Surface {
 fn layered(vs: Attributes) -> Varyings with (v: std::Vertex) {
 	let shift = (v.base_vertex + v.base_instance) as f32;
 	return { f32x4 { vs.position.xy, shift, 1.0 }, v.instance & 5, vs.position.z };
+}
+
+struct Fixed {
+	[[position, invariant]] position: f32x4,
+}
+
+[[stage(.Vertex)]]
+fn fixed(vs: Attributes) -> Fixed {
+	return { f32x4 { vs.position * 2.0 + 1.0, 1.0 } };
 }
 
 struct Nearer {

@@ -402,7 +402,7 @@ TEST_ENTRIES = entries('''
 	context-samples:shade.frag context-samples:fade.frag builtin-outputs:layered.vert
 	builtin-outputs:deeper.frag builtin-outputs:shallower.frag interpolate-sampling:project.vert
 	interpolate-sampling:shade.frag immediates:project.vert immediates:shade.frag immediates:fill.comp
-	immediates:textured.frag
+	immediates:textured.frag builtin-outputs:fixed.vert
 ''')
 ES_ENTRIES = entries('''
 	test:project.vert test:tint.frag test:shade.frag glsl-names:shade.frag glsl-index:main.comp
@@ -410,6 +410,7 @@ ES_ENTRIES = entries('''
 	context-builtin:shade.frag context-builtin:project.vert build-bools:bools.comp
 	context-samples:shade.frag context-samples:fade.frag builtin-outputs:deeper.frag
 	builtin-outputs:shallower.frag interpolate-sampling:project.vert interpolate-sampling:shade.frag
+	builtin-outputs:fixed.vert
 ''')
 AIR_ENTRIES = entries('''
 	air-kernel:twice air-kernel:late air-kernel:ops air-kernel:locals air-kernel:loops
@@ -434,7 +435,7 @@ AIR_ENTRIES = entries('''
 	context-samples:shade context-samples:fade builtin-outputs:layered builtin-outputs:deeper
 	builtin-outputs:shallower interpolate-sampling:project interpolate-sampling:shade
 	immediates:project immediates:shade immediates:fill immediates:textured immediates:stamp
-	immediates-samplers:blit
+	immediates-samplers:blit builtin-outputs:fixed
 ''')
 # Entry points using 8-bit buffers, tuples, struct values, references to structs, or math with no
 # translation to DXIL yet.
@@ -1599,6 +1600,22 @@ def classify():
 	raw.count(r'= isnan\(', 4)
 	raw.count(r'= isinf\(', 8)
 	opt.count(r'= isnan\(', 2)
+
+
+# An invariant position is written as each target's invariance.
+@test
+def invariant_position():
+	sbc = compile('builtin-outputs', name='outputs')
+	expect(skd_dis(sbc, '-o', '-')).count(r'^fn @fixed\(.* Vertex invariant', 1)
+	expect(skd_llc('--entry=fixed', sbc, '-o', '-')).has(r'^invariant gl_Position;$')
+	for name in ('layered', 'deeper'):
+		expect(skd_llc('--entry=' + name, sbc, '-o', '-')).lacks(r'invariant')
+	if found('spirv-dis'):
+		module = spirv(work('fixed.spv'), 'vulkan1.0', '--entry=fixed', sbc)
+		expect(spirv_dis(module)).count(r'OpMemberDecorate %\w+ 0 Invariant', 1)
+	if llvm():
+		air = expect(air_module(work('fixed.metallib'), 'fixed', sbc))
+		air.count(r'!"air\.position", !"air\.invariant"', 1)
 
 
 @test
