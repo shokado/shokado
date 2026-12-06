@@ -2655,10 +2655,16 @@ static void skd_spirv_vertex_block(SKDSPIRV* spirv, const SKDType* result) {
 static void skd_spirv_bind(SKDSPIRV* spirv, SKDUint32 index, SKDUint32 space, SKDUint32 type) {
 	const SKDIRBinding binding = skd_slice_load(spirv->base.module->globals, index)->binding;
 	const SKDBool vulkan = spirv->environment->vulkan;
-	const SKDUint64 slot = vulkan
+	SKDUint64 slot = vulkan
 		? skd_ir_bind_slot(spirv->counts, binding)
 		: skd_ir_bind_register(spirv->counts, binding);
-	const SKDUint32 set = skd_ir_bind_row((SKDIRBind)binding.kind)->set;
+	SKDUint32 set = skd_ir_bind_row((SKDIRBind)binding.kind)->set;
+	if (slot <= 0xffffffffu) {
+		SKDGenLocation location = { set, (SKDUint32)slot };
+		skd_gen_locate(&spirv->base, binding, false, &location);
+		set = location.space;
+		slot = location.index;
+	}
 	const SKDUint32 variable = skd_spirv_variable(spirv, space, type, 0);
 	if (slot > 0xffffffffu) {
 		skd_spirv_fail(spirv, "binding {} of descriptor set {} is past the last binding", slot,
@@ -2758,7 +2764,10 @@ static void skd_spirv_immediate(SKDSPIRV* spirv, SKDUint32 index, SKDIRValue val
 		}
 		spirv->immediate_block = skd_spirv_variable(spirv, space, block, 0);
 		if (!vulkan) {
-			skd_spirv_decorate(spirv, spirv->immediate_block, SKD_SPV_BINDING, 0, 1);
+			const SKDIRBinding immediates = { 0, SKD_IR_BIND_IMMEDIATE, 0, 0, 0 };
+			SKDGenLocation location = { 0, 0 };
+			skd_gen_locate(&spirv->base, immediates, false, &location);
+			skd_spirv_decorate(spirv, spirv->immediate_block, SKD_SPV_BINDING, location.index, 1);
 		}
 		skd_vec_push(ctx, spirv->globals, spirv->immediate_block);
 	}

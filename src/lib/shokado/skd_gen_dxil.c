@@ -515,7 +515,13 @@ static SKDUint64 skd_dxil_binding_handle(SKDDXIL* dxil, SKDUint32* ids, SKDUint3
 	const SKDIRBinding binding = skd_slice_load(dxil->base.module->globals, global)->binding;
 	if (!ids[global]) {
 		const SKDUint32 number = (SKDUint32)skd_ir_bind_register(dxil->counts, binding);
-		ids[global] = skd_dxil_register(dxil, number, view, space);
+		SKDGenLocation location = { space, number };
+		skd_gen_locate(&dxil->base, binding, ids == dxil->sampler_of, &location);
+		if (location.space > 0xffu) {
+			skd_dxil_fail(dxil, "the DXIL target has register spaces in 0..<256, not {}",
+				(SKDUint64)location.space);
+		}
+		ids[global] = skd_dxil_register(dxil, location.index, view, (SKDUint8)location.space);
 	}
 	return skd_dxil_handle(dxil, ids[global]);
 }
@@ -905,7 +911,14 @@ static SKDUint64 skd_dxil_immediate(SKDDXIL* dxil, SKDUint32 global) {
 		const SKDUint32 body = skd_llvmbc_array(gen, (size + 3) / 4, skd_llvmbc_int(gen, 32));
 		const SKDDXILResource view = skd_dxil_constants(dxil, SKD_STRING("Immediates"), body, size);
 		skd_release_scratch_vec(ctx, members);
-		dxil->immediates = skd_dxil_register(dxil, 0, &view, 0);
+		const SKDIRBinding block = { 0, SKD_IR_BIND_IMMEDIATE, 0, 0, 0 };
+		SKDGenLocation location = { 0, 0 };
+		skd_gen_locate(&dxil->base, block, false, &location);
+		if (location.space > 0xffu) {
+			skd_dxil_fail(dxil, "the DXIL target has register spaces in 0..<256, not {}",
+				(SKDUint64)location.space);
+		}
+		dxil->immediates = skd_dxil_register(dxil, location.index, &view, (SKDUint8)location.space);
 	}
 	dxil->resource_of[global] = dxil->immediates;
 	return skd_dxil_handle(dxil, dxil->immediates);

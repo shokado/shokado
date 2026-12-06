@@ -1845,7 +1845,10 @@ static void skd_glsl_images(SKDGLSL* glsl) {
 			? SKD_STRING("")
 			: (access == 1 ? SKD_STRING("readonly ") : SKD_STRING("writeonly "));
 		const SKDString highp = es ? SKD_STRING("highp ") : SKD_STRING("");
-		skd_fmt(globals, "layout(binding = {}{}) uniform {}{}", number, format, qualifier, highp);
+		SKDGenLocation location = { 0, number };
+		skd_gen_locate(&glsl->base, binding, false, &location);
+		skd_fmt(globals, "layout(binding = {}{}) uniform {}{}", (SKDUint64)location.index, format,
+			qualifier, highp);
 		skd_glsl_opaque_type(globals, global->symbol.type, sampled, shadow);
 		skd_fmt(globals, " {}_{};\n", skd_ir_bind_row((SKDIRBind)binding.kind)->name, number);
 	}
@@ -1870,7 +1873,9 @@ static void skd_glsl_declare_buffer(SKDGLSL* glsl, const SKDIRGlobal* global) {
 		kind = SKD_STRING("buffer");
 		title = SKD_STRING("Storage");
 	}
-	const SKDUint64 slot = skd_ir_bind_register(glsl->counts, global->binding);
+	SKDGenLocation location = { 0, (SKDUint32)skd_ir_bind_register(glsl->counts, global->binding) };
+	skd_gen_locate(&glsl->base, global->binding, false, &location);
+	const SKDUint64 slot = location.index;
 	skd_fmt(globals, "layout({}, binding = {}) {} {}_{} {{\n\t", layout, slot, kind, title, number);
 	if (skd_type_unsized(type)) {
 		skd_glsl_type(glsl, globals, skd_type_elem(type));
@@ -1890,7 +1895,11 @@ static void skd_glsl_declare_immediates(SKDGLSL* glsl) {
 		skd_glsl_fail(glsl, "GLSL ES has no offsets in uniform blocks for immediates");
 	}
 	skd_ir_immediates(glsl->base.module, ctx, &members);
-	skd_stream_print(globals, SKD_STRING("layout(std140, binding = 0) uniform Immediates {\n"));
+	const SKDIRBinding block = { 0, SKD_IR_BIND_IMMEDIATE, 0, 0, 0 };
+	SKDGenLocation location = { 0, 0 };
+	skd_gen_locate(&glsl->base, block, false, &location);
+	skd_fmt(globals, "layout(std140, binding = {}) uniform Immediates {{\n",
+		(SKDUint64)location.index);
 	for skd_vec_each(const SKDIRImmediate, member, members) {
 		skd_gen_check_gl_buffer(&glsl->base, SKD_IR_BIND_IMMEDIATE, member->type);
 		skd_glsl_name_type(glsl, member->type);
