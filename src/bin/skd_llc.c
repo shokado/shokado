@@ -26,6 +26,7 @@ static const Target TARGETS[] = {
 	{ SKD_STRING_INIT("spirv"), SKD_STRING_INIT(".spv"),      true  },
 	{ SKD_STRING_INIT("air"),   SKD_STRING_INIT(".metallib"), true  },
 	{ SKD_STRING_INIT("dxil"),  SKD_STRING_INIT(".dxil"),     true  },
+	{ SKD_STRING_INIT("tt"),    SKD_STRING_INIT(".tt.bin"),   false },
 	{ SKD_STRING_INIT("null"),  SKD_STRING_INIT(""),          false }
 };
 
@@ -35,7 +36,8 @@ static const HostChoice TARGET_CHOICES[] = {
 	{ SKD_STRING_INIT("spirv"), 2 },
 	{ SKD_STRING_INIT("air"),   3 },
 	{ SKD_STRING_INIT("dxil"),  4 },
-	{ SKD_STRING_INIT("null"),  5 }
+	{ SKD_STRING_INIT("tt"),    5 },
+	{ SKD_STRING_INIT("null"),  6 }
 };
 
 SKD_STATIC_ASSERT(SKD_COUNTOF(TARGET_CHOICES) == SKD_COUNTOF(TARGETS), target_choices_match);

@@ -38,7 +38,8 @@ static const HostChoice GEN_TARGETS[] = {
 	{ SKD_STRING_INIT("spirv"), 2 },
 	{ SKD_STRING_INIT("air"),   3 },
 	{ SKD_STRING_INIT("dxil"),  4 },
-	{ SKD_STRING_INIT("null"),  5 }
+	{ SKD_STRING_INIT("tt"),    5 },
+	{ SKD_STRING_INIT("null"),  6 }
 };
 
 static SKDBool import_option(SKDString name, SKDString value, void* target) {

@@ -537,6 +537,20 @@ def spirv_word_counts():
 		error=r'SPIR-V instructions cannot be longer than 65535 words')
 
 
+@test
+def tt_entry():
+	src = write('tt-entry.bento', '''
+[[stage(.Compute), workgroup_size(1)]] fn empty() {}
+[[stage(.Vertex)]] fn point() {}
+[[stage(.Fragment)]] fn pixel() {}
+''')
+	sbc = work('tt-entry.sbc')
+	code = bto_c('--gen=tt', '--entry=empty', '-o', sbc, src).out
+	expect.same(code, b'\x67\x80\x00\x00', 'RV32 ret')
+	for entry in ('empty', 'point', 'pixel'):
+		expect.same(skd_llc('--target=tt', '--entry=' + entry, sbc, '-o', '-').out, code, entry)
+
+
 # Code from 'bto-c --gen' is the same as from skd-llc for every target, including those that go back
 # to patch sizes and hashes.
 @test
@@ -2237,9 +2251,9 @@ def refused_targets():
 		(bto_c('--math-flags=nonans,nosignedzeros', '-o', NULL, source('test'), fails=True),
 			r"^--math-flags: unknown flag 'nosignedzeros' \(.*nosignedzero.*\)$"),
 		(skd_llc('--target=bogus', sbc, '-o', NULL, fails=True),
-			r"^--target: unknown value 'bogus' \(glsl, bto, spirv, air, dxil, null\)$"),
+			r"^--target: unknown value 'bogus' \(glsl, bto, spirv, air, dxil, tt, null\)$"),
 		(bto_c('--gen=bogus', '-o', NULL, source('test'), fails=True),
-			r"^--gen: unknown value 'bogus' \(glsl, bto, spirv, air, dxil, null\)$"),
+			r"^--gen: unknown value 'bogus' \(glsl, bto, spirv, air, dxil, tt, null\)$"),
 		(skd_llc('--spirv=1.9', '--target=spirv', sbc, '-o', NULL, fails=True),
 			r"^--spirv: unknown value '1\.9' \(1\.0, 1\.1, 1\.2, 1\.3, 1\.4, 1\.5, 1\.6\)$"),
 		(skd_llc('--feature=bad', sbc, '-o', NULL, fails=True),
