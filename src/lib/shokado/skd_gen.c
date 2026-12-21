@@ -14,6 +14,7 @@ SKDStatus skd_gen_glsl(SKDGenerator base);
 SKDStatus skd_gen_spirv(SKDGenerator base);
 SKDStatus skd_gen_air(SKDGenerator base);
 SKDStatus skd_gen_dxil(SKDGenerator base);
+SKDStatus skd_gen_tt(SKDGenerator base);
 SKDStatus skd_gen_bto(SKDGenerator base);
 SKDStatus skd_gen_vm(SKDGenerator base);
 
@@ -158,7 +159,8 @@ static const SKDGenTarget SKD_GEN_TARGETS[] = {
 	{
 		SKD_STRING_INIT("DXIL"), skd_gen_dxil, SKD_LOWER_FLAGS(SKD_GEN_LOWER_DXIL),
 		skd_gen_dxil_environment
-	}
+	},
+	{ SKD_STRING_INIT("TT"), skd_gen_tt, SKD_LOWER_FLAGS(SKD_LOWERS_NONE), SKD_NULLPTR }
 };
 
 static const SKDGenTarget* skd_gen_target(SKDString target) {
