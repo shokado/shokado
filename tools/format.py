@@ -73,9 +73,8 @@ def split_params(text):
 		params.append(last)
 	return params
 
-
-def matching(text, start):
-	masked = blank(text)
+# Expects text already masked by blank().
+def matching(masked, start):
 	depth = 0
 	for i in range(start, len(masked)):
 		if masked[i] == '(':
@@ -130,7 +129,7 @@ def function(statement, definition):
 		if not prefix or '=' in prefix or prefix.startswith('#'):
 			return None
 		head = name.group(1) + '('
-	close_index = matching(joined, open_index)
+	close_index = matching(masked, open_index)
 	if close_index < 0:
 		return None
 	params = split_params(joined[open_index + 1:close_index])
@@ -272,7 +271,7 @@ def block(lines, start, out):
 		if declarator.startswith('(*'):
 			masked = blank(declarator)
 			open_index = masked.find('(', masked.find(')'))
-			close_index = matching(declarator, open_index)
+			close_index = matching(masked, open_index)
 			params = split_params(declarator[open_index + 1:close_index])
 			tail = declarator[close_index + 1:].strip()
 			wrapped = reflow(inner, head + declarator[:open_index + 1], params,
