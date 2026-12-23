@@ -2024,6 +2024,16 @@ def dxil_gaps():
 			dxil(work('gaps.%s.dxil' % name), '--entry=' + name, sbc)
 
 
+# In DXIL, vertex entry points with bound storage buffers or images declare UAVs at every stage, raw
+# and optimized. Images from the heap don't count.
+@test
+def dxil_vertex_storage():
+	for opt in RAW_AND_OPT:
+		sbc = compile('vertex-storage', *opt, name='storage')
+		for name in ('pulled', 'stamped', 'heaped', 'plain'):
+			dxil(work('storage.%s.dxil' % name), '--entry=' + name, sbc)
+
+
 # In DXIL, bools in storage buffers are integers of the same width, raw and optimized.
 @test
 def dxil_bools():

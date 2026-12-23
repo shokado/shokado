@@ -323,6 +323,7 @@ static const SKDDXILSemantic SKD_DXIL_TEXCOORD = {
 #define SKD_DXIL_TILED_RESOURCES              (1ull << 12)
 #define SKD_DXIL_UAV_LOAD_ADDITIONAL_FORMATS  (1ull << 13)
 #define SKD_DXIL_64_UAVS                      (1ull << 15)
+#define SKD_DXIL_UAVS_AT_EVERY_STAGE          (1ull << 16)
 #define SKD_DXIL_WAVE_OPS                     (1ull << 19)
 #define SKD_DXIL_INT64                        (1ull << 20)
 #define SKD_DXIL_NATIVE_LOW_PRECISION         (1ull << 23)
@@ -357,6 +358,7 @@ static const SKDUint64 SKD_DXIL_FEATURES[][2] = {
 	{ SKD_DXIL_LOW_PRECISION, 0x40000 }, { SKD_DXIL_MSAD, 0x40 },
 	{ SKD_DXIL_VIEWPORT_AND_RT_ARRAY_INDEX, 0x2000 }, { SKD_DXIL_TILED_RESOURCES, 0x100 },
 	{ SKD_DXIL_UAV_LOAD_ADDITIONAL_FORMATS, 0x800 }, { SKD_DXIL_64_UAVS, 0x8 },
+	{ SKD_DXIL_UAVS_AT_EVERY_STAGE, 0x4 },
 	{ SKD_DXIL_WAVE_OPS, 0x4000 }, { SKD_DXIL_INT64, 0x8000 },
 	{ SKD_DXIL_ATOMIC_INT64_ON_GROUP_SHARED, 0x800000 }, { SKD_DXIL_RESOURCE_HEAP, 0x2000000 },
 	{ SKD_DXIL_SAMPLER_HEAP, 0x4000000 }, { SKD_DXIL_ADVANCED_TEXTURE_OPS, 0x20000000 },
@@ -1578,6 +1580,12 @@ static void skd_dxil_metadata(SKDDXIL* dxil) {
 	dxil->flags |= dxil->native_low_precision ? SKD_DXIL_NATIVE_LOW_PRECISION : 0;
 	dxil->flags |= low ? SKD_DXIL_LOW_PRECISION : 0;
 	dxil->flags |= dxil->compare_grad ? SKD_DXIL_COMPARE_GRAD : 0;
+	if (entry->stage == SKD_IR_STAGE_VERTEX) {
+		for skd_vec_each(const SKDDXILResource, resource, dxil->resources) {
+			const SKDBool uav = resource->resource_class == SKD_DXIL_UAV;
+			dxil->flags |= uav ? SKD_DXIL_UAVS_AT_EVERY_STAGE : 0;
+		}
+	}
 	for (SKDLength n = SKD_COUNTOF(SKD_DXIL_FEATURES), i = 0; i < n; i++) {
 		dxil->features |= dxil->flags & SKD_DXIL_FEATURES[i][0] ? SKD_DXIL_FEATURES[i][1] : 0;
 	}

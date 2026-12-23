@@ -1,0 +1,52 @@
+// Vertex entry points that read a storage buffer, write a bound image, write an image from the
+// heap, and use neither. The first three use UAVs outside of fragment and compute.
+
+import std;
+
+struct Placed {
+	[[position]] position: f32x4,
+}
+
+struct Pull {
+	[[storage(0)]] points: [array; _]f32x4,
+}
+
+[[stage(.Vertex)]]
+fn pulled(vs: Pull) -> Placed with (v: std::Vertex) {
+	return { vs.points[v.index] };
+}
+
+struct Stamp {
+	[[attribute(0)]] position: f32x4,
+	[[image(0)]]     target:   [image; 2]f32,
+}
+
+[[stage(.Vertex)]]
+fn stamped(vs: Stamp) -> Placed with (v: std::Vertex) {
+	vs.target[v.index, 0] = vs.position;
+	return { vs.position };
+}
+
+struct Images {
+	targets: [array; 4][image; 2]f32,
+}
+
+struct Heap {
+	[[attribute(0)]]      position: f32x4,
+	[[constant(0), heap]] images:   Images,
+}
+
+[[stage(.Vertex)]]
+fn heaped(vs: Heap) -> Placed with (v: std::Vertex) {
+	vs.images.targets[1][v.index, 0] = vs.position;
+	return { vs.position };
+}
+
+struct Plain {
+	[[attribute(0)]] position: f32x4,
+}
+
+[[stage(.Vertex)]]
+fn plain(vs: Plain) -> Placed {
+	return { vs.position };
+}
