@@ -5215,11 +5215,12 @@ static const SKDType* bto_sema_enumerator(BTOSema* sema, BTOASTNode* node,
 }
 
 SKD_NOINLINE static const SKDType* bto_sema_swizzle(BTOSema* sema, BTOASTNode* node,
-                                                    const SKDType* vector)
+                                                    const SKDType* base)
 {
 	const SKDString name = bto_ast_ref(node)->name;
-	const SKDType* const lane = skd_type_member(vector, 0);
-	const SKDArg count = skd_type_count_arg(vector);
+	const SKDBool vector = base->kind == SKD_TYPE_KIND_VECTOR;
+	const SKDType* const lane = vector ? skd_type_member(base, 0) : base;
+	const SKDArg count = vector ? skd_type_count_arg(base) : bto_sema_count(sema, 1);
 	const BTOAffine lanes = bto_sema_count_form(sema, count, 0);
 	const SKDLocation at = bto_ast_ref(node)->at;
 	SKDUint32 chosen = 0;
@@ -5239,7 +5240,7 @@ SKD_NOINLINE static const SKDType* bto_sema_swizzle(BTOSema* sema, BTOASTNode* n
 		SKDStream* const stream = bto_sema_stream(&spelled);
 		const SKDString letter = skd_string_make((SKDUint8*)elem, 1);
 		if (skd_arg_has_value(count)) {
-			skd_fmt(stream, "'{}' is out of range for '{}'", letter, vector);
+			skd_fmt(stream, "'{}' is out of range for '{}'", letter, base);
 		} else {
 			skd_fmt(stream, "'{}' is out of range", letter);
 		}
@@ -5276,7 +5277,7 @@ SKD_NOINLINE static const SKDType* bto_sema_field(BTOSema* sema, BTOASTNode* nod
 		bto_sema_mark(sema, BTO_SEMA_PLACE, true);
 		value = skd_type_nonref(bto_sema_value(sema, base, SKD_NULLPTR));
 	}
-	if (value->kind == SKD_TYPE_KIND_VECTOR) {
+	if (value->kind == SKD_TYPE_KIND_VECTOR || skd_type_scalar_part(value) == value) {
 		return bto_sema_swizzle(sema, node, value);
 	} else if (value->kind != SKD_TYPE_KIND_STRUCT) {
 		return bto_sema_error(sema, node, "'{}' has no fields", value);
@@ -6352,7 +6353,7 @@ static BTOSemaPlace bto_sema_classify(const BTOASTNode* place) {
 			decided = true;
 		} else if (node->kind == BTO_AST_FIELD_EXPR) {
 			facts.assignable = type->kind != SKD_TYPE_KIND_ENUM
-			                && (type->kind != SKD_TYPE_KIND_VECTOR || bto_sema_swizzle_writable(node));
+			                && (type->kind == SKD_TYPE_KIND_STRUCT || bto_sema_swizzle_writable(node));
 			decided = !facts.assignable || reference;
 		} else {
 			decided = reference;

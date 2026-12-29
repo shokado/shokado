@@ -664,7 +664,16 @@ static SKDIROperand bto_build_swizzle(BTOBuild* build, const BTOASTNode* node, S
 	const SKDType* const source = skd_type_nonref(bto_ast_child(node, 0)->resolved);
 	const SKDLength start = skd_vec_length(build->values);
 	const SKDType* const scalar = skd_type_scalar_part(source);
-	if (skd_string_length(name) == 1) {
+	if (source == scalar) {
+		if (skd_string_length(name) == 1) {
+			return vector;
+		}
+		for skd_slice_each(const SKDUint8, elem, name) {
+			const SKDBool fixed = *elem == '0' || *elem == '1';
+			bto_build_push(build, fixed ? bto_build_number(build, scalar, *elem - '0') : vector);
+		}
+		return bto_build_construct(build, node->resolved, start);
+	} else if (skd_string_length(name) == 1) {
 		return bto_build_component(build, scalar, vector, *skd_slice_data(name));
 	}
 	// Swizzles with a 0 or 1 in them are built one lane at a time since only lanes can be encoded in
@@ -743,6 +752,14 @@ static void bto_build_find_indexed(BTOBuild* build, const BTOASTNode* node) {
 	for (SKDLength n = node->count, i = 0; i < n; i++) {
 		bto_build_find_indexed(build, bto_ast_child(node, i));
 	}
+}
+
+static SKDBool bto_build_is_scalar_lane(const BTOASTNode* node) {
+	if (node->kind != BTO_AST_FIELD_EXPR || skd_string_length(bto_ast_ref(node)->name) != 1) {
+		return false;
+	}
+	const SKDType* const base = skd_type_nonref(bto_ast_child(node, 0)->resolved);
+	return skd_type_scalar_part(base) == base;
 }
 
 static SKDBool bto_build_addressed(BTOBuild* build, const BTOASTNode* target) {
@@ -892,7 +909,9 @@ static SKDIROperand bto_build_ident(BTOBuild* build, const BTOASTNode* node) {
 
 static SKDIROperand bto_build_place(BTOBuild* build, BTOASTNode* node) {
 	SKDIROperand pointer = SKD_IR_NONE;
-	if (node->kind == BTO_AST_DEREF) {
+	if (bto_build_is_scalar_lane(node)) {
+		return bto_build_place(build, bto_ast_child(node, 0));
+	} else if (node->kind == BTO_AST_DEREF) {
 		return bto_build_expression(build, bto_ast_child(node, 0));
 	} else if (node->kind == BTO_AST_REF) {
 		return bto_build_place(build, bto_ast_child(node, 0));
@@ -1692,6 +1711,8 @@ static SKDIROperand bto_build_swizzle_store(BTOBuild* build, const BTOASTNode* n
 static void bto_build_store_place(BTOBuild* build, BTOASTNode* target, SKDIROperand value) {
 	if (bto_ast_is_texel(target) || bto_ast_is_sample(target)) {
 		bto_build_texel(build, target, value);
+	} else if (bto_build_is_scalar_lane(target)) {
+		bto_build_store_place(build, bto_ast_child(target, 0), value);
 	} else if (bto_build_addressed(build, target) || target->kind == BTO_AST_IDENT) {
 		bto_build_store(build, bto_build_place(build, target), value);
 	} else {
