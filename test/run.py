@@ -526,7 +526,8 @@ def std():
 
 @test
 def native():
-	yield from bento_tests('--execute', ['bitset', 'eval', 'except', 'literals', 'vm', 'oom', 'verify'])
+	yield from bento_tests('--execute', ['bitset', 'eval', 'except', 'literals', 'vm', 'oom', 'verify',
+		'locate'])
 
 
 # A constant array too long for one SPIR-V instruction is refused, not written as a corrupt module.
