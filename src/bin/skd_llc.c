@@ -22,6 +22,7 @@ typedef SKDArray(FeatureField, HOST_LIMIT) FeatureFields;
 
 static const Target TARGETS[] = {
 	{ SKD_STRING_INIT("glsl"),  SKD_STRING_INIT(".glsl"),     false },
+	{ SKD_STRING_INIT("wgsl"),  SKD_STRING_INIT(".wgsl"),     false },
 	{ SKD_STRING_INIT("bto"),   SKD_STRING_INIT(".c"),        false },
 	{ SKD_STRING_INIT("spirv"), SKD_STRING_INIT(".spv"),      true  },
 	{ SKD_STRING_INIT("air"),   SKD_STRING_INIT(".metallib"), true  },
@@ -31,11 +32,12 @@ static const Target TARGETS[] = {
 
 static const HostChoice TARGET_CHOICES[] = {
 	{ SKD_STRING_INIT("glsl"),  0 },
-	{ SKD_STRING_INIT("bto"),   1 },
-	{ SKD_STRING_INIT("spirv"), 2 },
-	{ SKD_STRING_INIT("air"),   3 },
-	{ SKD_STRING_INIT("dxil"),  4 },
-	{ SKD_STRING_INIT("null"),  5 }
+	{ SKD_STRING_INIT("wgsl"),  1 },
+	{ SKD_STRING_INIT("bto"),   2 },
+	{ SKD_STRING_INIT("spirv"), 3 },
+	{ SKD_STRING_INIT("air"),   4 },
+	{ SKD_STRING_INIT("dxil"),  5 },
+	{ SKD_STRING_INIT("null"),  6 }
 };
 
 SKD_STATIC_ASSERT(SKD_COUNTOF(TARGET_CHOICES) == SKD_COUNTOF(TARGETS), target_choices_match);

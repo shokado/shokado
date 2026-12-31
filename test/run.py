@@ -526,7 +526,8 @@ def std():
 
 @test
 def native():
-	yield from bento_tests('--execute', ['bitset', 'eval', 'except', 'literals', 'vm', 'oom', 'verify'])
+	yield from bento_tests('--execute', ['bitset', 'eval', 'except', 'literals', 'vm', 'oom', 'verify',
+		'locate'])
 
 
 # A constant array too long for one SPIR-V instruction is refused, not written as a corrupt module.
@@ -2237,9 +2238,9 @@ def refused_targets():
 		(bto_c('--math-flags=nonans,nosignedzeros', '-o', NULL, source('test'), fails=True),
 			r"^--math-flags: unknown flag 'nosignedzeros' \(.*nosignedzero.*\)$"),
 		(skd_llc('--target=bogus', sbc, '-o', NULL, fails=True),
-			r"^--target: unknown value 'bogus' \(glsl, bto, spirv, air, dxil, null\)$"),
+			r"^--target: unknown value 'bogus' \(glsl, wgsl, bto, spirv, air, dxil, null\)$"),
 		(bto_c('--gen=bogus', '-o', NULL, source('test'), fails=True),
-			r"^--gen: unknown value 'bogus' \(glsl, bto, spirv, air, dxil, null\)$"),
+			r"^--gen: unknown value 'bogus' \(glsl, wgsl, bto, spirv, air, dxil, null\)$"),
 		(skd_llc('--spirv=1.9', '--target=spirv', sbc, '-o', NULL, fails=True),
 			r"^--spirv: unknown value '1\.9' \(1\.0, 1\.1, 1\.2, 1\.3, 1\.4, 1\.5, 1\.6\)$"),
 		(skd_llc('--feature=bad', sbc, '-o', NULL, fails=True),
@@ -3081,6 +3082,171 @@ def report(tested, widths, spaced):
 	block = len(lines) > 1
 	print('\n' * (block and not spaced) + '\n'.join(lines) + '\n' * block, flush=True)
 	return block
+
+
+@test
+def wgsl():
+	src = write('wgsl_suite.bento', '''
+import std;
+using module std;
+
+[[layout(.Std430)]]
+struct Uniforms {
+	scales: [array; 4]f32,
+	basis: f32x2x2,
+	enabled: b32,
+	color: f32x4,
+}
+
+[[layout(.Std430)]]
+struct Buf {
+	counter: u32,
+	flag: b32,
+	values: [array; 16]f32,
+}
+
+struct Vin {
+	[[attribute(0)]] pos: f32x3,
+	[[attribute(1)]] uv: f32x2,
+	[[attribute(2)]] id: u32,
+	[[constant(0)]] u: Uniforms,
+}
+
+struct Vout {
+	[[position]] position: f32x4,
+	[[location(0)]] uv: f32x2,
+	[[location(1)]] id: u32,
+}
+
+struct Fin {
+	[[location(0)]] uv: f32x2,
+	[[location(1)]] id: u32,
+	[[constant(0)]] u: Uniforms,
+	[[immediate(0)]] gain: f32,
+	[[texture(0)]] tex: [sampled; 2]f32,
+	[[texture(1)]] depth: [sampled; 2]f32,
+}
+
+struct Fout {
+	[[color(0)]] color: f32x4,
+}
+
+struct Cin {
+	[[storage(0)]] buf: Buf,
+	[[image(2), format(.RGBA, .F16)]] out_img: [image; 2]f32,
+}
+
+fn helper_ctx(x: f32, out_pair: &thread f32) -> (f32, f32) with (t: std::Dispatch) {
+	*out_pair = x + t.thread.id.x as f32;
+	let (a, b) = std::modf(x * 1.5);
+	return a, b;
+}
+
+[[stage(.Vertex)]]
+fn vs_main(v: Vin) -> Vout {
+	let p = v.u.basis * v.uv;
+	let s = v.u.scales[1];
+	let k = v.u.enabled ? 1.0 : 0.5;
+	return { f32x4 { v.pos.x + p.x, v.pos.y + p.y, v.pos.z, s * k }, v.uv, v.id };
+}
+
+[[stage(.Fragment)]]
+fn fs_main(v: Fin) -> Fout {
+	let c = v.tex.sample(v.uv);
+	let d = v.depth.compare(v.uv, 0.5);
+	let near = v.tex.gather(v.uv, .R, Offset { i32x2 { -1, 1 } });
+	let lit = v.depth.gather(v.uv, 0.5);
+	let col = c * v.u.color * (d + v.gain) + near * lit;
+	return { col };
+}
+
+[[stage(.Compute), workgroup_size(8)]]
+fn cs_main(g: Cin) with (t: std::Dispatch) {
+	let i = t.thread.id.x;
+	let a = i;
+	let b = i + 1;
+	thread for let k = 0; k < 4; k += 1 {
+		let na = b;
+		let nb = a + 1;
+		a = na;
+		b = nb;
+	}
+	let p = 0.0;
+	let (p0, p1) = helper_ctx((a + b) as f32, &p);
+	let prev = std::atomic_add(&g.buf.counter, 1, .Workgroup, 0);
+	let cur = std::atomic_load(&g.buf.counter, .Workgroup, 0);
+	std::atomic_store(&g.buf.counter, cur, .Workgroup, 0);
+	let _ = std::atomic_compare_exchange(&g.buf.counter, 0, 2, .Workgroup, 0);
+	g.buf.flag = prev == 0;
+	let h = (p0 + p1 + p) as f16;
+	g.buf.values[i] = h as f32;
+	g.out_img[i as i32, 0] = f32x4 { prev as f32, cur as f32, p0, p1 };
+}
+''')
+	# Validate standalone WGSL suite covering all core features.
+	bto_c('-o', work('wgsl_suite.sbc'), src)
+	suite = link('wgsl_suite.linked', work('wgsl_suite.sbc'))
+	for entry, checks in (
+		('vs_main', ('@vertex', 'array<', 'mat2x2<f32>(')),
+		('fs_main', ('@fragment', 'texture_depth_2d', 'sampler_comparison', 'textureSampleCompare(', ', vec2<i32>(-1i, 1i))', '= textureGatherCompare(')),
+		('cs_main', ('@compute', 'enable f16;', 'atomic<u32>', 'atomicAdd(', 'atomicLoad(', 'atomicStore(', 'atomicCompareExchangeWeak(', 'texture_storage_2d<rgba16float, write>')),
+	):
+		for opt in RAW_AND_OPT:
+			out = work('wgsl_suite_%s%s.wgsl' % (entry, '_opt' if opt else ''))
+			skd_llc('--target=wgsl', '--entry=' + entry, *opt, suite, '-o', out)
+			text = Path(out).read_text()
+			for token in checks:
+				if token not in text:
+					fail('wgsl_suite:%s (%s): missing %r' % (entry, opt, token))
+			if 'diagnostic(' in text:
+				fail('wgsl_suite:%s should not emit diagnostic directive' % entry)
+	# Validate generated WGSL from test.bento.
+	sbc = link('wgsl_test_case', compile('test', name='wgsl_in_test'))
+	for entry, checks in (
+		('project', ('@vertex',)),
+		('tint', ('@fragment',)),
+	):
+		for opt in RAW_AND_OPT:
+			out = work('wgsl_test_%s%s.wgsl' % (entry, '_opt' if opt else ''))
+			skd_llc('--target=wgsl', '--entry=' + entry, *opt, sbc, '-o', out)
+			text = Path(out).read_text()
+			for token in checks:
+				if token not in text:
+					fail('test:%s (%s): missing %r' % (entry, opt, token))
+			if 'diagnostic(' in text:
+				fail('test:%s should not emit diagnostic directive' % entry)
+	# Verify clean WGSL feature rejections.
+	bad_cases = (
+		('wgsl_bad_heap', '''
+import std;
+struct Textures { albedo: [array; 4][texture; 2]f32 }
+struct G { [[constant(0), heap]] h: Textures }
+[[stage(.Compute), workgroup_size(1)]]
+fn main(g: G) { let _ = g.h.albedo[0][0, 0]; }
+''', 'heap'),
+		('wgsl_bad_fatom', '''
+import std;
+[[layout(.Std430)]]
+struct B { x: f32 }
+struct G { [[storage(0)]] b: B }
+[[stage(.Compute), workgroup_size(1)]]
+fn main(g: G) { let _ = std::atomic_add(&g.b.x, 1.0, .Workgroup, 0); }
+''', '32-bit integer atomics'),
+		('wgsl_bad_i64', '''
+import std;
+[[layout(.Std430)]]
+struct B { x: i64 }
+struct G { [[storage(0)]] b: B }
+[[stage(.Compute), workgroup_size(1)]]
+fn main(g: G) { g.b.x = 1; }
+''', '64-bit'),
+	)
+	for bname, bsrc, pattern in bad_cases:
+		bsbc = work(bname + '.sbc')
+		bto_c('-o', bsbc, write(bname + '.bento', bsrc))
+		blinked = link(bname + '.linked', bsbc)
+		r = skd_llc('--target=wgsl', '--entry=main', blinked, '-o', NULL, fails=True)
+		expect(r).has(pattern)
 
 
 def main():

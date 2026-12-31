@@ -11,6 +11,7 @@ void skd_gen_air_environment(const SKDGenOptions* options, SKDGenEnvironment* en
 void skd_gen_dxil_environment(const SKDGenOptions* options, SKDGenEnvironment* environment);
 
 SKDStatus skd_gen_glsl(SKDGenerator base);
+SKDStatus skd_gen_wgsl(SKDGenerator base);
 SKDStatus skd_gen_spirv(SKDGenerator base);
 SKDStatus skd_gen_air(SKDGenerator base);
 SKDStatus skd_gen_dxil(SKDGenerator base);
@@ -60,6 +61,23 @@ struct SKDGenWalk {
 	 | SKD_LOWER(ATOMICSTORE, w) | SKD_LOWER(ATOMICSUB, w) | SKD_LOWER(SIMDROTATE, w) \
 	 | SKD_LOWER(ZEROSIZE, w) | SKD_LOWER(NURI, w) | SKD_LOWERS_NOT_AIR(w) \
 	 | SKD_LOWERS_NOT_DXIL(w))
+#define SKD_GEN_LOWER_WGSL(w) \
+	(SKD_LOWER(IDOT, w) | SKD_LOWER(POWI, w) | SKD_LOWER(CLASSIFY, w) | SKD_LOWER(INVERSE, w) \
+	 | SKD_LOWER(DECIMAL, w) | SKD_LOWER(PI, w) | SKD_LOWER(SINCOS, w) | SKD_LOWER(NEXTAFTER, w) \
+	 | SKD_LOWER(ILOGB, w) | SKD_LOWER(TRINARY, w) | SKD_LOWER(NANS, w) | SKD_LOWER(NARROW, w) \
+	 | SKD_LOWER(WIDTHS, w) | SKD_LOWER(FINDWIDTHS, w) | SKD_LOWER(CARRIES, w) \
+	 | SKD_LOWER(EXTENDED, w) | SKD_LOWER(ZEROS, w) | SKD_LOWER(LEADING64, w) \
+	 | SKD_LOWER(TRAILING64, w) | SKD_LOWER(UNSIGNED, w) | SKD_LOWER(ROTATE, w) \
+	 | SKD_LOWER(SATURATING, w) | SKD_LOWER(MADSAT, w) | SKD_LOWER(ABSDIFF, w) \
+	 | SKD_LOWER(HALVING, w) | SKD_LOWER(MULHI, w) | SKD_LOWER(MUL24, w) | SKD_LOWER(MAD, w) \
+	 | SKD_LOWER(PACKS, w) | SKD_LOWER(SNORMS, w) | SKD_LOWER(PACK8, w) | SKD_LOWER(HALF, w) \
+	 | SKD_LOWER(DOTS, w) | SKD_LOWER(HALFDOT, w) | SKD_LOWER(MSAD, w) | SKD_LOWER(NURI, w) \
+	 | SKD_LOWER(SIMDROTATE, w) | SKD_LOWER(SIMDBALLOTS, w) | SKD_LOWER(SIMDCOUNTS, w) \
+	 | SKD_LOWER(SIMDLOGICAL, w) | SKD_LOWER(SIMDCLUSTERS, w) | SKD_LOWER(SIMDSCANS, w) \
+	 | SKD_LOWER(SIMDWIDE, w) | SKD_LOWER(SIMDEQUAL, w) | SKD_LOWER(SIMDMASKS, w) \
+	 | SKD_LOWER(SIMDGROUPS, w) | SKD_LOWER(SPILL, w) | SKD_LOWER(COLUMNS, w) \
+	 | SKD_LOWER(LAYERS, w) | SKD_LOWER(CUBES, w) | SKD_LOWER(KILL, w) \
+	 | SKD_LOWER(RANGES, w) | SKD_LOWER(POINTCOORD, w) | SKD_LOWER(ZEROSIZE, w))
 #define SKD_GEN_LOWER_SPIRV(w) \
 	(SKD_LOWER(IDOT, w) | SKD_LOWER(POWI, w) | SKD_LOWER(CLASSIFY, w) | SKD_LOWER(SPILL, w) \
 	 | SKD_LOWER(RANGES, w) | SKD_LOWER(SATURATE, w) | SKD_LOWER(HALF, w) | SKD_LOWER(LEADING, w) \
@@ -146,6 +164,7 @@ static const SKDGenTarget SKD_GEN_TARGETS[] = {
 		SKD_STRING_INIT("GLSL"), skd_gen_glsl, SKD_LOWER_FLAGS(SKD_GEN_LOWER_GLSL),
 		skd_gen_glsl_environment
 	},
+	{ SKD_STRING_INIT("WGSL"), skd_gen_wgsl, SKD_LOWER_FLAGS(SKD_GEN_LOWER_WGSL), SKD_NULLPTR },
 	{ SKD_STRING_INIT("BTO"), skd_gen_bto, SKD_LOWER_FLAGS(SKD_LOWERS_NONE), SKD_NULLPTR },
 	{
 		SKD_STRING_INIT("SPIRV"), skd_gen_spirv, SKD_LOWER_FLAGS(SKD_GEN_LOWER_SPIRV),
@@ -415,6 +434,26 @@ void skd_generator_find_entry(SKDGenerator* generator, SKDString target, SKDStat
 	generator->entry = entry;
 }
 
+// Ask the locator of the options, if there is one, where 'binding' goes instead of 'location'.
+void skd_gen_locate(SKDGenerator* generator, SKDIRBinding binding, SKDBool sampler,
+                    SKDGenLocation* location)
+{
+	const SKDGenLocator* const locator = &generator->options->locator;
+	const SKDGenBindingInfo info = { binding, sampler, (SKDIRStage)generator->entry->stage };
+	SKDBool located = true;
+	switch (locator->kind) {
+	case SKD_GEN_LOCATOR_KIND_CALLBACK:
+		located = locator->as.callback.locate(locator->as.callback.udata, &info, location);
+		break;
+	default: break;
+	}
+	if (!located) {
+		const SKDString kind = skd_ir_bind_row((SKDIRBind)binding.kind)->name;
+		skd_fail(generator->ctx, SKD_STATUS_INVALID, "the host has no location for {}{}({})",
+			sampler ? SKD_STRING("the sampler of ") : SKD_STRING(""), kind, (SKDUint64)binding.number);
+	}
+}
+
 SKDGenOptions skd_gen_default_options(void) {
 	SKDGenOptions options;
 	skd_memory_fill(&options, 0, sizeof options);
@@ -438,6 +477,11 @@ static SKDStatus skd_gen_with(const SKDGenTarget* found, const SKDGenOptions* op
 {
 	const SKDGenOptions defaults = skd_gen_default_options();
 	options = options ? options : &defaults;
+	if (options->locator.kind == SKD_GEN_LOCATOR_KIND_FUNCTION) {
+		const SKDDiagnostic diag = skd_diagnostic_bare(SKD_STATUS_UNIMPLEMENTED);
+		skd_report(ctx, diag, "placing bindings with a function of the module is not implemented");
+		return SKD_STATUS_UNIMPLEMENTED;
+	}
 	const SKDStatus lowered = skd_gen_lower_target(found, options, module, ctx);
 	if (lowered != SKD_STATUS_OK) {
 		return lowered;
