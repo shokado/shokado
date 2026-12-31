@@ -1,0 +1,32 @@
+struct Data {
+	[[storage(0)]] values: [array; _]u32,
+}
+
+[[stage(.Compute), workgroup_size(1)]]
+fn arithmetic(d: Data) {
+	let x = d.values[0];
+	let y = d.values[1];
+	d.values[2] = (x - y) * x + y;
+}
+
+[[stage(.Compute), workgroup_size(1)]]
+fn constants(d: Data) {
+	d.values[0] = 42;
+	d.values[511] = 0x12348800;
+}
+
+[[stage(.Compute), workgroup_size(1)]]
+fn immediates(d: Data) {
+	let x = d.values[0];
+	d.values[1] = (((5 + x) << 3) ^ 255) - 2048;
+}
+
+[[stage(.Compute), workgroup_size(1)]]
+fn reuse(d: Data) {
+	d.values[1] = (8 * d.values[0] + 0x12345678) ^ 0x12345678;
+}
+
+[[stage(.Compute), workgroup_size(1)]]
+fn distant(d: Data) {
+	d.values[512] = 1;
+}

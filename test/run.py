@@ -551,6 +551,29 @@ def tt_entry():
 		expect.same(skd_llc('--target=tt', '--entry=' + entry, sbc, '-o', '-').out, code, entry)
 
 
+@test
+def tt_kernel():
+	sbc = compile('tt-kernel')
+	# Keep x and y live past the subtraction. The product can reuse x's register.
+	code = skd_llc('--target=tt', '--entry=arithmetic', sbc, '-o', '-').out
+	expect.same(code, bytes.fromhex('83220500 03234500 b3836240 b3825302 b3826200 23245500 67800000'),
+		'RV32 lw, lw, sub, mul, add, sw, ret')
+	# The low 12 bits of 0x12348800 are -2048. The last word fits at offset 2044.
+	code = skd_llc('--target=tt', '--entry=constants', sbc, '-o', '-').out
+	expect.same(code, bytes.fromhex('130fa002 2320e501 379f3412 130f0f80 232ee57f 67800000'),
+		'RV32 addi, sw, lui, addi, sw, ret')
+	# Commute 5 + x and encode subtraction of 2048 as addition of -2048.
+	code = skd_llc('--target=tt', '--entry=immediates', sbc, '-o', '-').out
+	expect.same(code, bytes.fromhex('83220500 93825200 93923200 93c2f20f 93820280 23225500 67800000'),
+		'RV32 lw, addi, slli, xori, addi, sw, ret')
+	# Shift for multiplication by 8 and share one literal between ADD and XOR.
+	code = skd_llc('--target=tt', '--entry=reuse', sbc, '-o', '-').out
+	expect.same(code, bytes.fromhex('83220500 93923200 b75f3412 938f8f67 '
+		'b382f201 b3c2f201 23225500 67800000'), 'RV32 lw, slli, lui, addi, add, xor, sw, ret')
+	expect.fails(skd_llc, '--target=tt', '--entry=distant', sbc, '-o', NULL,
+		error=r'TT requires a constant storage index')
+
+
 # Code from 'bto-c --gen' is the same as from skd-llc for every target, including those that go back
 # to patch sizes and hashes.
 @test
