@@ -264,7 +264,8 @@ struct SKDTypeParam {
 	SKDUint16      n_values;
 	// SKDRange values[n_values]; (trailing)
 };
-SKD_STATIC_ASSERT(sizeof(SKDTypeParam) == 40, SKDTypeParam);
+SKD_STATIC_ASSERT(sizeof(void*) == 8 ? sizeof(SKDTypeParam) == 40 : sizeof(SKDTypeParam) <= 32,
+                  SKDTypeParam);
 
 struct SKDTypeFn {
 	SKDType        base;
@@ -280,7 +281,8 @@ struct SKDTypeField {
 	SKDUint32      offset;
 	SKDUint8       input; // 0 = data field, 1 + SKDIRContext = stage input
 };
-SKD_STATIC_ASSERT(sizeof(SKDTypeField) == 32, SKDTypeField);
+SKD_STATIC_ASSERT(sizeof(void*) == 8 ? sizeof(SKDTypeField) == 32 : sizeof(SKDTypeField) <= 24,
+                  SKDTypeField);
 
 struct SKDTypeSig {
 	SKDType         base;
@@ -293,7 +295,8 @@ struct SKDTypeSig {
 	SKDUint8        implicits; // count of trailing implicit params
 	SKDUint8        contexts;  // count of 'with' context params before implicits
 };
-SKD_STATIC_ASSERT(sizeof(SKDTypeSig) == 48, SKDTypeSig);
+SKD_STATIC_ASSERT(sizeof(void*) == 8 ? sizeof(SKDTypeSig) == 48 : sizeof(SKDTypeSig) <= 40,
+                  SKDTypeSig);
 
 struct SKDTypeStruct {
 	SKDType   base;
@@ -307,7 +310,8 @@ struct SKDTypeStruct {
 	SKDUint32 n_fields;
 	// SKDTypeField fields[n_fields]; (trailing)
 };
-SKD_STATIC_ASSERT(sizeof(SKDTypeStruct) == 48, SKDTypeStruct);
+SKD_STATIC_ASSERT(sizeof(void*) == 8 ? sizeof(SKDTypeStruct) == 48 : sizeof(SKDTypeStruct) <= 40,
+                  SKDTypeStruct);
 
 struct SKDTypeEnum {
 	SKDType        base;

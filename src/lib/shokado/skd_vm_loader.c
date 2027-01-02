@@ -65,8 +65,10 @@ static void skd_vm_loader_load_execute(SKDStack* stack, void* udata) {
 	const SKDVMHeader* const header = (const SKDVMHeader*)(const void*)data;
 	const SKDUint8* const image = data + sizeof *header;
 	SKDUint32* const words = (SKDUint32*)(void*)(image + SKD_ALIGN(header->image, 4));
-	const SKDWords lines = { words + header->functions, header->lines };
-	const SKDLocations locations = { words + header->functions + header->lines, header->lines };
+	const SKDWords lines = { words + header->functions, (SKDLength)header->lines };
+	const SKDLocations locations = {
+		words + header->functions + header->lines, (SKDLength)header->lines
+	};
 	const SKDUint64 limit = header->origin + SKD_ALIGN(header->image, 16) + 16;
 	skd_vm_loader_ready(loader);
 	if (header->origin != loader->image_end || limit > skd_slice_length(vm->memory)) {
@@ -86,7 +88,7 @@ static void skd_vm_loader_load_execute(SKDStack* stack, void* udata) {
 		skd_vec_push(ctx, loader->line_starts, skd_slice_load(lines, i));
 		skd_vec_push(ctx, loader->line_locations, skd_slice_load(locations, i));
 	}
-	*load->entries = skd_agg(SKDWords){ entries, header->functions };
+	*load->entries = skd_agg(SKDWords){ entries, (SKDLength)header->functions };
 	loader->image_end = SKD_ALIGN(header->origin + header->image, 16);
 	load->loaded = true;
 }
