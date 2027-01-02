@@ -19,6 +19,12 @@ typedef struct SKDDXILPSVElement SKDDXILPSVElement;
 typedef struct SKDDXILDeps       SKDDXILDeps;
 typedef struct SKDDXILValue      SKDDXILValue;
 typedef struct SKDDXILEnv        SKDDXILEnv;
+typedef struct SKDDXILRootSignatureHeader SKDDXILRootSignatureHeader;
+typedef struct SKDDXILRootParameterHeader SKDDXILRootParameterHeader;
+typedef struct SKDDXILRootConstants       SKDDXILRootConstants;
+typedef struct SKDDXILRootDescriptor      SKDDXILRootDescriptor;
+typedef struct SKDDXILDescriptorRange     SKDDXILDescriptorRange;
+typedef struct SKDDXILDescriptorTable     SKDDXILDescriptorTable;
 
 enum SKDDXILOp {
 #define SKD(name, ...) SKD_DXIL_OP_##name,
@@ -180,12 +186,61 @@ struct SKDDXILPSVElement {
 	SKDUint8  reserved;
 };
 
+struct SKDDXILRootSignatureHeader {
+  SKDUint32 version;
+  SKDUint32 params_len;
+  SKDUint32 params_offset;
+  SKDUint32 samplers_len;
+  SKDUint32 samplers_offset;
+  SKDUint32 flags;
+};
+
+struct SKDDXILRootParameterHeader {
+  SKDUint32 type;
+  SKDUint32 visibility;
+  SKDUint32 parameter; // offset relative to part data
+};
+
+struct SKDDXILRootConstants {
+  SKDUint32 number; // register
+  SKDUint32 space;
+  SKDUint32 count; // number of constants
+};
+
+struct SKDDXILRootDescriptor {
+  SKDUint32 number; // register
+  SKDUint32 space;
+  SKDUint32 flags;
+};
+
+struct SKDDXILDescriptorRange {
+  SKDUint32 type;
+  SKDUint32 count; // descriptor count
+  SKDUint32 number; // register base
+  SKDUint32 space;
+  SKDUint32 flags;
+  SKDUint32 offset_in_descriptors_from_table_start;
+};
+
+// derived from https://github.com/llvm/llvm-project/blob/f68abb1b085a9142f3be784647f90e24b30e6873/llvm/lib/MC/DXContainerRootSignature.cpp#L68
+struct SKDDXILDescriptorTable {
+  SKDUint32 ranges; // number of ranges inside the table, always 1
+  SKDUint32 offset; // offset relative to part data to type field
+  SKDDXILDescriptorRange range[1];
+};
+
 SKD_STATIC_ASSERT(sizeof(SKDDXILHeader) == 32, SKDDXILHeader);
 SKD_STATIC_ASSERT(sizeof(SKDDXILProgram) == 24, SKDDXILProgram);
 SKD_STATIC_ASSERT(sizeof(SKDDXILSigElement) == 32, SKDDXILSigElement);
 SKD_STATIC_ASSERT(sizeof(SKDDXILPSVInfo) == 60, SKDDXILPSVInfo);
 SKD_STATIC_ASSERT(sizeof(SKDDXILPSVBinding) == 24, SKDDXILPSVBinding);
 SKD_STATIC_ASSERT(sizeof(SKDDXILPSVElement) == 16, SKDDXILPSVElement);
+SKD_STATIC_ASSERT(sizeof(SKDDXILRootSignatureHeader) == 24, SKDDXILRootSignatureHeader);
+SKD_STATIC_ASSERT(sizeof(SKDDXILRootParameterHeader) == 12, SKDDXILRootParameterHeader);
+SKD_STATIC_ASSERT(sizeof(SKDDXILRootConstants) == 12, SKDDXILRootConstants);
+SKD_STATIC_ASSERT(sizeof(SKDDXILRootDescriptor) == 12, SKDDXILRootDescriptor);
+SKD_STATIC_ASSERT(sizeof(SKDDXILDescriptorRange) == 24, SKDDXILDescriptorRange);
+SKD_STATIC_ASSERT(sizeof(SKDDXILDescriptorTable) == 8+24, SKDDXILDescriptorTable);
 
 // The minor version is the same for Shader Model 6 and DXIL 1.
 struct SKDDXILEnv {
@@ -1885,6 +1940,47 @@ static void skd_dxil_write_psv(SKDDXIL* dxil) {
 	}
 }
 
+static void skd_dxil_write_rts(SKDDXIL* dxil) {
+  static const SKDUint8 VIZ[4] = { 0, 1, 5, 0 }; // ir_stage.inl -> D3D12_SHADER_VISIBILITY
+	static const SKDUint8 TYPES[SKD_DXIL_CLASS_COUNT] = { 3, 4, 2, 0 }; // resource_class -> D3D12_ROOT_PARAMETER_TYPE
+  const SKDIRFunction* const entry = dxil->base.entry;
+  const SKDUint8 viz = VIZ[entry->stage];
+  SKDContext* const ctx = dxil->base.ctx;
+  SKDStream* const stream = dxil->base.stream;
+  const SKDUint32 resources = (SKDUint32)skd_vec_length(dxil->resources);
+  const SKDUint32 flags = entry->stage == SKD_IR_STAGE_VERTEX ? 1 : 0; // ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT
+  const SKDDXILRootSignatureHeader header = { 2, resources, sizeof header, 0, 0, flags };
+  const SKDOffset header_offset = skd_stream_tell(stream);
+  skd_stream_write(stream, &header, sizeof header);
+  SKDOffset param_offset = skd_stream_tell(stream);
+  skd_stream_print_repeat(stream, 0, header.params_len * sizeof(SKDDXILRootParameterHeader));
+  if (dxil->immediates) {
+    const SKDDXILRootParameterHeader param_header = { 1, viz, skd_stream_tell(stream) - header_offset }; // ROOT_CONSTANTS_32BIT
+    skd_stream_write_at(stream, param_offset, &param_header, sizeof param_header);
+    param_offset += sizeof param_header;
+    SKD_ASSERT(resources > 0);
+    const SKDDXILResource* resource = &dxil->resources[0];
+    const SKDDXILRootConstants root_constants = { 0, resource->space, resource->size / 4 };
+    SKD_ASSERT(resource->number == 0); // always zero
+    SKD_ASSERT(root_constants.count * 4 == resource->size); // 32 bits constants
+    skd_stream_write(stream, &root_constants, sizeof root_constants);
+  }
+  for (SKDLength i = dxil->immediates; i < resources; i++) {
+    const SKDDXILResource* resource = &dxil->resources[i];
+    const SKDDXILRootParameterHeader param_header = (SKDDXILRootParameterHeader){ TYPES[resource->resource_class], viz, skd_stream_tell(stream) - header_offset };
+    skd_stream_write_at(stream, param_offset, &param_header, sizeof param_header);
+    param_offset += sizeof param_header;
+    if (resource->resource_class == SKD_DXIL_SAMPLER) {
+      const SKDUint32 offset = skd_stream_tell(stream) - header_offset + 8;
+      const SKDDXILDescriptorTable table = { 1, offset, {3, 1, resource->number, resource->space, 0, 0} };
+      skd_stream_write(stream, &table, sizeof table);
+    } else {
+      const SKDDXILRootDescriptor desc = { resource->number, resource->space, 0 };
+      skd_stream_write(stream, &desc, sizeof desc);
+    }
+  }
+}
+
 static SKDOffset skd_dxil_begin_part(SKDStream* stream, SKDOffset start, SKDUint32* offset,
                                      const char* name)
 {
@@ -1905,7 +2001,7 @@ static void skd_dxil_write_container(SKDDXIL* dxil) {
 	const SKDIRFunction* const entry = dxil->base.entry;
 	const SKDOffset start = skd_stream_tell(stream);
 	const SKDUint8 zero[16] = { 0 };
-	SKDUint32 offsets[6] = { 0 };
+	SKDUint32 offsets[7] = { 0 };
 	SKDDXILHeader header = { { 'D', 'X', 'B', 'C' }, { 0 }, 1, 0, 0, SKD_COUNTOF(offsets) };
 	SKDHashState hash;
 	skd_stream_write(stream, &header, sizeof header);
@@ -1922,12 +2018,15 @@ static void skd_dxil_write_container(SKDDXIL* dxil) {
 	at = skd_dxil_begin_part(stream, start, &offsets[3], "PSV0");
 	skd_dxil_write_psv(dxil);
 	skd_dxil_end_part(stream, at);
-	at = skd_dxil_begin_part(stream, start, &offsets[4], "HASH");
+	at = skd_dxil_begin_part(stream, start, &offsets[4], "RTS0");
+	skd_dxil_write_rts(dxil);
+	skd_dxil_end_part(stream, at);
+	at = skd_dxil_begin_part(stream, start, &offsets[5], "HASH");
 	const SKDOffset hash_at = at + 4;
 	skd_stream_write_u32(stream, 0);
 	skd_stream_write(stream, zero, 16);
 	skd_dxil_end_part(stream, at);
-	at = skd_dxil_begin_part(stream, start, &offsets[5], "DXIL");
+	at = skd_dxil_begin_part(stream, start, &offsets[6], "DXIL");
 	SKDDXILProgram program = {
 		(SKDUint32)SKD_DXIL_STAGES[entry->stage].kind << 16 | 6 << 4 | minor, 0,
 		{ 'D', 'X', 'I', 'L' }, 1 << 8 | minor, 16, 0
@@ -1970,6 +2069,9 @@ static void skd_dxil_prepare(void* udata, const SKDIRFunction* function) {
 static SKDUint64 skd_dxil_extended(SKDDXIL* dxil, SKDDXILOp op, const SKDIRInst* inst) {
 	SKDLLVMBCGen* const gen = dxil->llvm;
 	const SKDBool carries = op == SKD_DXIL_OP_UADDC || op == SKD_DXIL_OP_USUBB;
+	if (skd_type_scalar_of(skd_llvmbc_operand_type(gen, inst, 0)).bits != 32) {
+		return 0;
+	}
 	SKDUint64 a = 0;
 	SKDUint64 b = 0;
 	const SKDType* const operand = skd_llvmbc_spread(gen, inst, &a, &b);
