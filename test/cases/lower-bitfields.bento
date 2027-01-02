@@ -6,7 +6,8 @@
 import std;
 
 struct Data {
-	[[storage(0)]] values: [array; _]f32,
+	[[storage(0)]] values:  [array; _]f32,
+	[[storage(1)]] results: [array; _]f32,
 }
 
 [[stage(.Compute), workgroup_size(11)]]
@@ -34,5 +35,5 @@ fn wide(cs: Data) with (t: std::Dispatch) {
 	let wide: i64 = <(-2 * (k as i64)):40, 5:24>;
 	let <w0:40, w1:24> = wide;
 	table[10] = (w0 * 10 + w1 + 100) as u32;
-	cs.values[i] = table[i] as f32;
+	cs.results[i] = table[i] as f32;
 }

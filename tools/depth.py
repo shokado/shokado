@@ -4,6 +4,7 @@
 # Past it, compiling must fail with the error for that limit alone. --stack=KIB sets the stack
 # size of every run. With --lsp=PATH, the language server opens every form and has to exit cleanly.
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -269,14 +270,18 @@ def check_parser_guards(path):
 
 
 def limit(kib):
+	# Windows has no RLIMIT_STACK / preexec_fn; Windows binaries use their link-time /STACK reserve.
+	if not kib or os.name == 'nt':
+		return None
+	import resource
+	_, hard = resource.getrlimit(resource.RLIMIT_STACK)
 	def set():
-		import resource
-		resource.setrlimit(resource.RLIMIT_STACK, (kib << 10, resource.RLIM_INFINITY))
-	return set if kib else None
+		resource.setrlimit(resource.RLIMIT_STACK, (kib << 10, hard))
+	return set
 
 
 def opened(path):
-	uri = 'file://' + path
+	uri = pathlib.Path(path).resolve().as_uri()
 	frames = b''
 	for message in (
 		{'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'capabilities': {}}},
@@ -302,7 +307,7 @@ def main(argv):
 		for n, status in ((cap, 0), (cap + 1, 1), (far, 1)):
 			with open(scratch, 'w') as f:
 				f.write(make(n))
-			run = subprocess.run([compiler, '-o', '/dev/null', scratch],
+			run = subprocess.run([compiler, '-o', os.devnull, scratch],
 				capture_output=True, text=True, preexec_fn=stack)
 			lines = [line for line in run.stderr.split('\n') if line]
 			good = run.returncode == status and (status == 0) == (not lines) \
@@ -319,7 +324,7 @@ def main(argv):
 	for name, (n, make) in SYNTAX.items():
 		with open(scratch, 'w') as f:
 			f.write(make(n))
-		run = subprocess.run([compiler, '-o', '/dev/null', scratch],
+		run = subprocess.run([compiler, '-o', os.devnull, scratch],
 			capture_output=True, text=True, preexec_fn=stack)
 		lines = [line for line in run.stderr.split('\n') if line]
 		if run.returncode != 1 or not any(line.endswith('error: ' + STACK) for line in lines):
@@ -333,7 +338,7 @@ def main(argv):
 	for name, (n, make) in CHAINS.items():
 		with open(scratch, 'w') as f:
 			f.write(make(n))
-		run = subprocess.run([compiler, '-o', '/dev/null', scratch], capture_output=True, text=True,
+		run = subprocess.run([compiler, '-o', os.devnull, scratch], capture_output=True, text=True,
 			preexec_fn=limit(2048))
 		if run.returncode != 0 or run.stderr:
 			print(f'{name} of {n}: status {run.returncode}', run.stderr.split('\n')[:1],

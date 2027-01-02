@@ -45,8 +45,8 @@ RHIProgram overlay_program(Overlay* overlay, Suite* suite, const RHI* rhi, RHIDe
                            RHILanguage language, SKDString target)
 {
 	RHIShader shaders[2] = {
-		{ RHI_STAGE_VERTEX, language, { SKD_NULLPTR, 0 }, SKD_STRING_INIT("glyph"), 0 },
-		{ RHI_STAGE_FRAGMENT, language, { SKD_NULLPTR, 0 }, SKD_STRING_INIT("ink"), 0 }
+		{ RHI_STAGE_VERTEX, language, { SKD_NULLPTR, 0 }, SKD_STRING_INIT("glyph"), 0, { 0, 0, 0 } },
+		{ RHI_STAGE_FRAGMENT, language, { SKD_NULLPTR, 0 }, SKD_STRING_INIT("ink"), 0, { 0, 0, 0 } }
 	};
 	for (SKDLength i = 0; i < 2; i++) {
 		if (overlay->status != SKD_STATUS_OK

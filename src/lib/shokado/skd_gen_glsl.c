@@ -1677,14 +1677,20 @@ static void skd_glsl_statement(SKDGLSL* glsl, SKDStream* stream, const SKDGLSLFr
 		break;
 	case SKD_IR_CALL: skd_glsl_call(glsl, stream, frame, inst); break;
 	case SKD_IR_IMULE: case SKD_IR_UMULE: skd_glsl_mul_extended(glsl, stream, frame, inst); break;
-	case SKD_IR_INSERT:
-		skd_glsl_initialize(glsl, stream, frame, result);
-		skd_glsl_operand_end(glsl, stream, inst, 0);
+	case SKD_IR_INSERT: {
+		const SKDIRInst* const base = skd_ir_operand_def(frame->function, inst, 0);
+		if (base && skd_ir_opcode(base) == SKD_IR_UNDEF) {
+			skd_glsl_declare(glsl, stream, frame, result);
+		} else {
+			skd_glsl_initialize(glsl, stream, frame, result);
+			skd_glsl_operand_end(glsl, stream, inst, 0);
+		}
 		skd_glsl_line(stream, frame, "r{}", result);
 		skd_glsl_member(glsl, stream, skd_glsl_type_of(glsl, result), skd_glsl_index(glsl, inst));
 		skd_stream_print(stream, SKD_STRING(" = "));
 		skd_glsl_operand_end(glsl, stream, inst, 1);
 		break;
+	}
 	case SKD_IR_IF: skd_glsl_if(glsl, stream, frame, block, index); break;
 	case SKD_IR_LOOP: skd_glsl_loop(glsl, stream, frame, block, index); break;
 	case SKD_IR_YIELD: skd_glsl_assign_phis(glsl, stream, frame, &frame->joins, frame->arm); break;

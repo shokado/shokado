@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # Test suite for Shokado and Bento, one function per test. Tests of the 'test' group are checked
-# with the tools of a build and need no GPU. Those of 'gpu', 'gpu-vk', 'gpu-gl', and 'gpu-dx' are
-# run on the GPU APIs through bento-test. The 'fuzz' group is libFuzzer over every mode of the
-# fuzzer. Names or patterns after the group restrict a run to the tests matching them.
+# with the tools of a build and need no GPU. Those of 'gpu', 'gpu-vk', 'gpu-gl', 'gpu-dx', and
+# 'gpu-mtl' are run on the GPU APIs through bento-test. The 'fuzz' group is libFuzzer over every
+# mode of the fuzzer. Names or patterns after the group restrict a run to the tests matching them.
 
 import argparse
 import fnmatch
@@ -25,8 +25,12 @@ NULL = os.devnull
 
 OUT = BIN = STD = WORK = None
 RELEASE = False
+APIS = ('gl', 'vk', 'dx', 'mtl')
+# The APIs given with --api, or none to run on every API available.
+SELECTED_APIS = []
 FUZZ_SECONDS = 60
-TESTS = {'test': [], 'gpu': [], 'gpu-vk': [], 'gpu-gl': [], 'gpu-dx': [], 'fuzz': []}
+TESTS = {'test': [], 'gpu': [], 'gpu-vk': [], 'gpu-gl': [], 'gpu-dx': [], 'gpu-mtl': [],
+	'fuzz': []}
 # Commands run by the running test, each seconds and arguments.
 COMMANDS = []
 BENTO_TEST_RESULT = re.compile(r'^(ok|FAIL) +(.*) ([0-9]+)ms$')
@@ -171,6 +175,44 @@ def dxc_dump(path):
 	return run([dxc_tool('dxc'), '-dumpbin', path]).out if dxc_tool('dxc') else None
 
 
+@cache
+def air_vertex():
+	out = work('cover.metallib')
+	skd_llc('--target=air', '--env=macos15', '--entry=cover', compile('gradient', '--opt'), '-o', out)
+	return out
+
+
+# On macOS, Apple's disassembler must read the library, and compute shaders plus standalone macOS
+# fragment shaders must compile to the machine code of an Apple GPU. The tools are in the Metal
+# toolchain of Xcode, which is required there.
+def air(out, *args):
+	skd_llc('--target=air', *args, '-o', out)
+	if sys.platform != 'darwin':
+		return out
+	module = run(['xcrun', 'metal-objdump', '--metallib', '--disassemble', out]).text
+	if re.search(r'^!air\.kernel ', module, re.M):
+		kernel = re.search(r' -- (.*):$', module, re.M)[1]
+		pipeline = out.with_suffix('.mtlp-json')
+		pipeline.write_text(json.dumps({
+			'libraries': {'paths': [{'label': 'lib', 'path': str(out)}]},
+			'pipelines': {'compute_pipelines': [{'compute_function': 'alias:lib#' + kernel}]}}))
+		run(['xcrun', 'metal-tt', '-arch', 'applegpu_g15g', '-platform_version', 'macos', '26.0',
+			'26.0', pipeline, '-o', out.with_suffix('.gpu')])
+	elif (re.search(r'^!air\.fragment ', module, re.M) and 'apple-macosx' in module
+	      and not re.search(r'"user\(locn|"air\.render_target", i32 [1-9]|"air\.depth"', module)):
+		fragment = re.search(r' -- (.*):$', module, re.M)[1]
+		pipeline = out.with_suffix('.mtlp-json')
+		pipeline.write_text(json.dumps({
+			'libraries': {'paths': [{'label': 'v', 'path': str(air_vertex())},
+				{'label': 'f', 'path': str(out)}]},
+			'pipelines': {'render_pipelines': [{'vertex_function': 'alias:v#cover',
+				'fragment_function': 'alias:f#' + fragment,
+				'color_attachments': [{'pixel_format': 'RGBA8Unorm'}]}]}}))
+		run(['xcrun', 'metal-tt', '-arch', 'applegpu_g15g', '-platform_version', 'macos', '26.0',
+			'26.0', pipeline, '-o', out.with_suffix('.gpu')])
+	return out
+
+
 def llvm():
 	return found('llvm-dis') and found('llvm-as')
 
@@ -185,7 +227,7 @@ def metallib(*args):
 
 
 def air_module(out, entry, *args):
-	skd_llc('--target=air', '--entry=' + entry, *args, '-o', out)
+	air(out, '--entry=' + entry, *args)
 	metallib('extract', out, out.with_suffix(''))
 	return run(['llvm-dis', '-o', '-', out.with_suffix('') / (entry + '.bc')]).text
 
@@ -1509,7 +1551,7 @@ def atomics_air():
 						NULL, error=r'the AIR target does not have')
 					continue
 				out = work('atomic.%s.%s.metallib' % (env, name))
-				skd_llc('--target=air', '--env=' + env, '--entry=' + name, sbc, '-o', out)
+				air(out, '--env=' + env, '--entry=' + name, sbc)
 				expect(metallib('dump', out)).lacks(r'WRONG')
 				if llvm():
 					metallib('extract', out, work('air') / env)
@@ -1757,7 +1799,7 @@ def layouts():
 	for entry in ('std140', 'std430', 'scalar', 'across', 'bare', 'stored'):
 		spirv(work('layouts.spv'), 'vulkan1.0', '--vk-scalar-block-layout', '--entry=' + entry, sbc,
 			checks=['--scalar-block-layout'])
-		skd_llc('--target=air', '--entry=' + entry, sbc, '-o', work('layouts.air'))
+		air(work('layouts.air'), '--entry=' + entry, sbc)
 	for entry in ('std140', 'std430', 'scalar', 'bare', 'stored'):
 		dxil(work('layouts.dxil'), '--entry=' + entry, sbc)
 	skd_llc('--target=spirv', '--env=vulkan1.0', '--vk-uniform-buffer-standard-layout',
@@ -1925,7 +1967,7 @@ def joins():
 		dxil(work('joins.%s.dxil' % entry), '--entry=' + entry, sbc)
 		if entry not in heaped:
 			out = work('joins.%s.metallib' % entry)
-			skd_llc('--target=air', '--entry=' + entry, sbc, '-o', out)
+			air(out, '--entry=' + entry, sbc)
 			expect(metallib('dump', out)).lacks(r'WRONG')
 
 	for opt in RAW_AND_OPT:
@@ -1971,8 +2013,8 @@ def air_entries():
 	def check(case, name):
 		raw = work('raw.%s.metallib' % name)
 		opt = work('%s.metallib' % name)
-		skd_llc('--target=air', '--entry=' + name, compile(case, name='raw'), '-o', raw)
-		skd_llc('--target=air', '--entry=' + name, compile(case, '--opt', name='opt'), '-o', opt)
+		air(raw, '--entry=' + name, compile(case, name='raw'))
+		air(opt, '--entry=' + name, compile(case, '--opt', name='opt'))
 		through = skd_llc('-', '--target=air', '--entry=' + name, '-o', '-', stdin=piped(case)).out
 		expect.same(opt.read_bytes(), through, 'AIR through the tools')
 		expect(metallib('dump', opt)).lacks(r'WRONG')
@@ -1983,6 +2025,26 @@ def air_entries():
 			llvm_check(work('air') / name)
 
 	yield from parts(check, AIR_ENTRIES)
+
+
+# Compile every std overload emitted by sweep.py as raw and optimized AIR across macOS Metal
+# releases, validating with metal-objdump, metal-tt render pipelines, and LLVM when installed.
+@test
+def air_sweep():
+	def check(env, opt):
+		tag = 'opt' if opt else 'raw'
+		sbc = compile('sweep', *opt, name='sweep')
+		out = work('sweep.%s.%s.metallib' % (env, tag))
+		air(out, '--env=' + env, '--entry=calls', sbc)
+		expect(metallib('dump', out)).lacks(r'WRONG')
+		if llvm():
+			metallib('extract', out, work('air') / ('sweep-%s-%s' % (env, tag)))
+			llvm_check(work('air') / ('sweep-%s-%s' % (env, tag)) / 'calls')
+
+	yield 'sweep', sweep
+	for env in ('macos13', 'macos14', 'macos15', 'macos26'):
+		for opt in RAW_AND_OPT:
+			yield '%s %s' % (env, 'opt' if opt else 'raw'), partial(check, env, opt)
 
 
 # Every AIR entry point outside DXIL_MISSING is generated as raw and optimized DXIL too and must
@@ -2010,7 +2072,7 @@ def clip_distances():
 		sbc = compile('vertex-clip', *opt, name='clip')
 		for name in ('cover', 'paint'):
 			dxil(work('clip.%s.dxil' % name), '--entry=' + name, sbc)
-		skd_llc('--target=air', '--entry=paint', sbc, '-o', work('clip.metallib'))
+		air(work('clip.metallib'), '--entry=paint', sbc)
 		expect.says(skd_llc, '--target=air', '--entry=cover', sbc, '-o', NULL,
 			error=r"Metal has no 'cull_distance'")
 
@@ -2082,7 +2144,7 @@ def air_environments():
 
 	def check(env, triple, code):
 		out = work(env + '.metallib')
-		skd_llc('--target=air', '--env=' + env, '--entry=project', compiled(), '-o', out)
+		air(out, '--env=' + env, '--entry=project', compiled())
 		expect(metallib('dump', out)).has('os %s ' % code)
 		if found('llvm-dis'):
 			metallib('extract', out, work('air'))
@@ -2282,8 +2344,7 @@ def linked_builtins():
 					spirv(work(name + '.spv'), env, *extra, '--entry=' + name, program,
 						checks=['--allow-vulkan-32-bit-bitwise'] if extra else [])
 			for env in ('macos13', 'macos14', 'macos26'):
-				skd_llc('--target=air', '--env=' + env, '--entry=' + name, program, '-o',
-					work(name + '.metallib'))
+				air(work(name + '.metallib'), '--env=' + env, '--entry=' + name, program)
 			skd_llc('--target=dxil', '--entry=' + name, program, '-o', work(name + '.dxil'))
 
 	yield from parts(check, LINKED_ENTRIES)
@@ -2485,7 +2546,7 @@ def image_formats():
 	# AIR and DXIL accept formatted and unformatted images, and all targets reject non-r32 atomics.
 	for entry in ('core', 'extended', 'unformatted'):
 		dxil(work('fmt-%s.dxil' % entry), '--entry=' + entry, sbc)
-		skd_llc('--target=air', '--entry=' + entry, sbc, '-o', work('fmt-%s.metallib' % entry))
+		air(work('fmt-%s.metallib' % entry), '--entry=' + entry, sbc)
 	for target in ('glsl', 'spirv', 'air', 'dxil'):
 		expect(skd_llc('--target=' + target, '--entry=bad_atomic', sbc, fails=True).err).has(
 			r"image atomics cannot use format 'rgba32ui'")
@@ -2500,14 +2561,22 @@ def depth():
 		'--lsp=%s' % tool('bto-lsp')])
 
 
-# Running on the GPU. Values read back by each API are compared by bento-test.
+# Running on the GPU. Values read back by each API are compared by bento-test. With --api, only the
+# APIs it names are run, and a test with none of them is reported as not run.
+
+def on_gpu(mode, args, *rest):
+	named = [arg for arg in args if arg in APIS]
+	apis = [api for api in named or APIS if api in SELECTED_APIS] if SELECTED_APIS else named
+	if apis or not SELECTED_APIS:
+		bento_test(mode, *apis, *args[len(named):], *rest)
+
 
 def compute(case, *args, expect):
-	bento_test('--compute', *args, source(case), '--expect', *[str(value) for value in expect])
+	on_gpu('--compute', args, source(case), '--expect', *[str(value) for value in expect])
 
 
 def graphics(case, *args):
-	bento_test('--graphics', *args, source(case))
+	on_gpu('--graphics', args, source(case))
 
 
 def repeat(text, times):
@@ -2633,7 +2702,7 @@ def vertex_bases():
 
 @gpu
 def vertex_clip():
-	graphics('vertex-clip')
+	graphics('vertex-clip', 'gl', 'vk', 'dx')
 
 
 @gpu
@@ -2979,6 +3048,26 @@ def dx_simdgroup():
 	compute('simdgroup-ids', 'dx', expect=IDS)
 
 
+# Atomics and simdgroup operations in Metal. Metal has no atomics on floats in workgroup memory or
+# on 64-bit integers.
+@gpu('mtl')
+def mtl_atomics():
+	compute('atomics', 'mtl', expect=ATOMICS)
+
+
+@gpu('mtl')
+def mtl_simdgroup():
+	compute('simdgroup', 'mtl', expect=SIMDGROUP)
+	compute('simdgroup-rotate', 'mtl', expect=ROTATE)
+	compute('simdgroup-ids', 'mtl', expect=IDS)
+
+
+@gpu('mtl')
+def mtl_sweep():
+	sweep()
+	on_gpu('--pipeline', ('mtl',), source('sweep'))
+
+
 # Fuzzing. The cases, std, and images of the compiling cases are the first corpora of every mode.
 
 FUZZ = ROOT / '.build' / 'fuzz'
@@ -3058,11 +3147,13 @@ def run_part(depth, name, fn):
 	except Failed as error:
 		return depth, name, False, milliseconds(start), tool_times(COMMANDS[first:]), str(error)
 	took, tools = reported or (milliseconds(start), tool_times(COMMANDS[first:]))
-	return depth, name, True, took, tools, None
+	ran = not SELECTED_APIS or len(COMMANDS) > first
+	return depth, name, True if ran else None, took, tools, None
 
 
 def line(depth, name, width, passed, took, tools):
 	status = colored('32', 'OK ') if passed else colored('31', 'ERR')
+	status = 'not run' if passed is None else status
 	text = '%s%-*s %s (%4d ms)' % ('  ' * depth, width, name + ':', status, took)
 	shown = [colored('1;97', '%s (%d ms)' % (tool, ms)) if ours else '%s (%d ms)' % (tool, ms)
 		for tool, ours, ms in tools]
@@ -3084,13 +3175,15 @@ def report(tested, widths, spaced):
 
 
 def main():
-	global OUT, BIN, STD, WORK, FUZZ_SECONDS, RELEASE
+	global OUT, BIN, STD, WORK, FUZZ_SECONDS, RELEASE, SELECTED_APIS
 	parser = argparse.ArgumentParser(description='Run the tests of a group.')
 	parser.add_argument('group', choices=TESTS)
 	parser.add_argument('names', nargs='*', help='tests to run, as names or patterns')
 	parser.add_argument('--out', help='the build directory, .build/debug without')
 	parser.add_argument('--release', action='store_true', help='use .build/release')
 	parser.add_argument('--keep-going', '-k', action='store_true', help='run on after a failure')
+	parser.add_argument('--api', nargs='+', choices=APIS, default=[],
+		help='APIs to run the tests of a gpu group on')
 	parser.add_argument('--fuzz-seconds', type=int, default=FUZZ_SECONDS)
 	args = parser.parse_args()
 	os.chdir(HERE)
@@ -3102,6 +3195,7 @@ def main():
 	WORK.mkdir(parents=True, exist_ok=True)
 	FUZZ_SECONDS = args.fuzz_seconds
 	RELEASE = args.release
+	SELECTED_APIS = args.api
 	tests = TESTS[args.group]
 	if args.names:
 		tests = [(name, fn) for name, fn in tests
@@ -3133,8 +3227,8 @@ def main():
 						break
 				ok = all(row[2] for row in rows)
 				tested = [(0, name, ok, milliseconds(start), [], None)] + rows
-			passed += tested[0][2]
-			failed += not tested[0][2]
+			passed += tested[0][2] is True
+			failed += tested[0][2] is False
 			progress('')
 			spaced = report(tested, widths, spaced)
 			if failed and not args.keep_going:

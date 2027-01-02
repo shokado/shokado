@@ -2971,7 +2971,7 @@ SKDUint64 skd_ir_intrinsic_value(SKDIRIntrinsic intrinsic, const SKDType* type) 
 		const SKDBool fields = type->kind == SKD_TYPE_KIND_STRUCT || type->kind == SKD_TYPE_KIND_TUPLE;
 		return fields ? 0 : skd_type_length(type);
 	}
-	return intrinsic == SKD_IR_INTRINSIC_SIZE_OF ? type->size : type->align;
+	return intrinsic == SKD_IR_INTRINSIC_SIZE_OF ? type->size : skd_type_align(type);
 }
 
 static SKDBool skd_ir_spelled(SKDString want, const SKDType* type) {

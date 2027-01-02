@@ -10,7 +10,8 @@ const RGB10A2: u32 = <1023:10, 512:10, 3:10, 2:2>;
 const WIDTH: u32 = 8;
 
 struct Data {
-	[[storage(0)]] values: [array; _]f32,
+	[[storage(0)]] values:  [array; _]f32,
+	[[storage(1)]] results: [array; _]f32,
 }
 
 struct Key {
@@ -54,5 +55,5 @@ fn bits(cs: Data) with (t: std::Dispatch) {
 	table[10] = o.word as f32;
 	let [<u0:8, u1:8>, other] = [array; 2]u32 { 0x0302 * k, 9 };
 	table[11] = (u0 + u1 * 10 + other * 100) as f32;
-	cs.values[i] = table[i];
+	cs.results[i] = table[i];
 }

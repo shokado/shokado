@@ -1,0 +1,207 @@
+# Builds and tests on Linux, macOS, and Windows. No GPU, secrets, or repository settings are needed.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Checks the formatting of the sources. Nothing is built.
+  format:
+    name: Formatting
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 tools/format.py --check
+
+  # Checks SPIR-V with spirv-val, GLSL with glslangValidator, DXIL with dxv, and AIR with LLVM, then
+  # runs shaders in OpenGL and Vulkan on Mesa's CPU drivers.
+  linux:
+    name: Linux
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      VULKAN_SDK_VERSION: 1.4.370.0
+      SDL_VIDEO_DRIVER: offscreen
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libsdl3-dev \
+            llvm mesa-vulkan-drivers \
+            libgl1-mesa-dri \
+            libegl1 \
+            libegl-mesa0
+      # The Vulkan packages of Ubuntu are too old for VK_KHR_shader_constant_data.
+      - name: Restore the Vulkan SDK
+        id: sdk
+        uses: actions/cache@v6
+        with:
+          path: ~/vulkan-sdk
+          key: vulkan-sdk-${{ env.VULKAN_SDK_VERSION }}
+      - name: Download the Vulkan SDK
+        if: steps.sdk.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/sdk.tar.xz" \
+            "https://sdk.lunarg.com/sdk/download/$VULKAN_SDK_VERSION/linux/vulkansdk-linux-x86_64-$VULKAN_SDK_VERSION.tar.xz"
+          mkdir -p ~/vulkan-sdk
+          tar -xJf "$RUNNER_TEMP/sdk.tar.xz" -C ~/vulkan-sdk --strip-components=2 \
+            "$VULKAN_SDK_VERSION/x86_64"
+      - name: Set up the Vulkan SDK
+        run: |
+          echo "$HOME/vulkan-sdk/bin" >> "$GITHUB_PATH"
+          echo "CFLAGS=-isystem $HOME/vulkan-sdk/include" >> "$GITHUB_ENV"
+          echo "VK_LAYER_PATH=$HOME/vulkan-sdk/share/vulkan/explicit_layer.d" >> "$GITHUB_ENV"
+      # Tests whose tool is missing pass without checking anything.
+      - name: Check that every validator is installed
+        run: which spirv-val spirv-dis glslangValidator dxv dxc llvm-dis llvm-as
+      - run: make -j"$(nproc)"
+      - run: make -C test -j"$(nproc)"
+      - run: python3 test/run.py --keep-going test
+      # Vulkan runs on Lavapipe and OpenGL on llvmpipe, Mesa's CPU drivers. Direct3D 12 runs on Windows.
+      # A failed step skips the ones after it, unless they say to run anyway.
+      - run: python3 test/run.py --keep-going gpu --api gl vk
+        if: ${{ !cancelled() }}
+      - run: python3 test/run.py --keep-going gpu-vk
+        if: ${{ !cancelled() }}
+      # Zink over Lavapipe exposes GL_KHR_shader_subgroup on CPU-only runners (unlike native
+      # llvmpipe OpenGL), while gpu --api gl vk stays on llvmpipe because Zink 26.2.4 lacks
+      # pack_unorm_4x8 for reals.
+      - run: python3 test/run.py --keep-going gpu-gl
+        if: ${{ !cancelled() }}
+        env:
+          GALLIUM_DRIVER: zink
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+
+  # Checks AIR with Apple's disassembler and its compiler for Apple GPUs, besides SPIR-V, GLSL, and
+  # AIR as on Linux, then runs shaders on Metal. DXIL is generated but not validated.
+  macos:
+    name: macOS
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install packages
+        run: |
+          brew install --quiet sdl3 pkgconf vulkan-headers spirv-tools glslang
+          echo "CFLAGS=-isystem $(brew --prefix)/include" >> "$GITHUB_ENV"
+          echo "PATH=$PATH:$(brew --prefix llvm@20)/bin" >> "$GITHUB_ENV"
+          xcrun -f metal-tt || xcodebuild -downloadComponent MetalToolchain
+      # Tests whose tool is missing pass without checking anything.
+      - name: Check that every validator is installed
+        run: which spirv-val spirv-dis glslangValidator llvm-dis llvm-as
+      - run: make -j"$(sysctl -n hw.ncpu)"
+      - run: make -C test -j"$(sysctl -n hw.ncpu)"
+      - run: python3 test/run.py --keep-going test
+      - run: python3 test/run.py --keep-going gpu --api mtl
+        if: ${{ !cancelled() }}
+      - run: python3 test/run.py --keep-going gpu-mtl
+        if: ${{ !cancelled() }}
+
+  # Runs DXIL of Shader Model 6.9 in Direct3D 12 on WARP, Microsoft's CPU driver. Checks SPIR-V and
+  # GLSL as on Linux. Builds with clang and the Windows SDK, and compiles bento.h, the single-header
+  # version of the library, with Microsoft's compiler.
+  windows:
+    name: Windows
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: msys2 {0}
+    env:
+      PYTHONUTF8: 1
+      CC: clang
+      AR: llvm-ar
+      SDL_VERSION: 3.4.22
+      VULKAN_SDK_VERSION: 1.4.370.0
+      VKD3D_PROTON_VERSION: '3.2'
+      AGILITY_SDK_VERSION: 1.621.0
+      WARP_VERSION: 1.0.23
+    steps:
+      - name: Keep line endings
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      # MSYS2 has make, and widl for the headers of vkd3d-proton. The runner has clang, Visual Studio,
+      # Chocolatey, NuGet, and Python.
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          install: >-
+            make
+            mingw-w64-ucrt-x86_64-tools
+      - name: Install the Vulkan SDK
+        shell: bash
+        run: |
+          choco install vulkan-sdk --version "${VULKAN_SDK_VERSION%.0}" --no-progress -y
+          echo "C:\\VulkanSDK\\$VULKAN_SDK_VERSION\\Bin" >> "$GITHUB_PATH"
+      # The Direct3D 12 and WARP of Windows are too old for Shader Model 6.9.
+      - name: Install the Agility SDK and WARP
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          nuget install Microsoft.Direct3D.D3D12 -Version "$AGILITY_SDK_VERSION" -ExcludeVersion
+          nuget install Microsoft.Direct3D.WARP -Version "$WARP_VERSION" -ExcludeVersion
+          cd "$GITHUB_WORKSPACE/test"
+          mkdir D3D12
+          cp "$RUNNER_TEMP/Microsoft.Direct3D.D3D12/build/native/bin/x64/D3D12Core.dll" D3D12
+          cp "$RUNNER_TEMP/Microsoft.Direct3D.WARP/build/native/bin/x64/d3d10warp.dll" .
+      - name: Download SDL
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o sdl.zip \
+            "https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/SDL3-devel-$SDL_VERSION-VC.zip"
+          7z x sdl.zip > sdl.log
+          mv "SDL3-$SDL_VERSION" sdl
+          cygpath -w "$PWD/sdl/lib/x64" >> "$GITHUB_PATH"
+      # The Direct3D 12 tests are written against the headers of vkd3d-proton on every platform.
+      - name: Generate the headers of vkd3d-proton
+        run: |
+          headers="$PWD/.vkd3d-proton/install/include/vkd3d-proton"
+          mkdir -p "$headers"
+          cd "$(cygpath "$RUNNER_TEMP")"
+          curl -fsSL --retry 3 \
+            "https://github.com/HansKristian-Work/vkd3d-proton/archive/refs/tags/v$VKD3D_PROTON_VERSION.tar.gz" |
+            tar -xz
+          cd "vkd3d-proton-$VKD3D_PROTON_VERSION/include"
+          cp *.h "$headers"
+          for idl in $(grep -o 'vkd3d_.*\.idl' meson.build); do
+            widl -h -o "$headers/${idl%.idl}.h" "$idl"
+          done
+      - name: Check that every tool is installed
+        run: which clang llvm-ar python3 widl spirv-val spirv-dis glslangValidator
+      - run: make -j"$(nproc)"
+      - name: Build the test program
+        run: |
+          sdl="$(cygpath -m "$RUNNER_TEMP")/sdl"
+          make -C test -j"$(nproc)" SDL_LIBS="$sdl/lib/x64/SDL3.lib" \
+            SDL_FLAGS="-isystem $sdl/include -isystem C:/VulkanSDK/$VULKAN_SDK_VERSION/Include"
+          [ -e test/bento-test.exe ] || cp test/bento-test test/bento-test.exe
+      - run: make unified
+      - name: Compile bento.h with Microsoft's compiler
+        shell: cmd
+        run: |
+          for /f "delims=" %%d in ('vswhere -latest -property installationPath') do call "%%d\VC\Auxiliary\Build\vcvars64.bat"
+          cl /nologo /std:c11 /W3 /c /TC /DBENTO_IMPLEMENTATION bento.h
+      - run: python3 test/run.py --keep-going test
+      - run: python3 test/run.py --keep-going gpu --api dx
+        if: ${{ !cancelled() }}
+      - run: python3 test/run.py --keep-going gpu-dx
+        if: ${{ !cancelled() }}

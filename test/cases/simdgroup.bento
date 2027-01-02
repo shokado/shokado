@@ -85,7 +85,7 @@ fn lanes(cs: Data) with (t: std::Dispatch, group: std::WorkGroup, simd: std::Sim
 		flag(most == s - 1),
 		flag(l == 0 ? earliest == 2147483647 : earliest == 6 - l as i32),
 		ored,
-		flag(parity == s % 2 && later == (l >= 2) && before == (l < 2)),
+		flag(parity == s % 2 && later == (l >= 2) && before == (l == 0)),
 		flag(counted == s / 2 && below == (l + 1) / 2 && bit == even && inverse == even && lsb == 0
 			&& msb == s - 2 && masks && size.x == 64 && size.y == 1 && size.z == 1),
 		flag(whole && three && !zero && elected == (l == 0) && same && !differ && level && !mixed

@@ -106,6 +106,10 @@ def main():
 	out += ['struct Calls {', '\t[[storage(0)]] inputs: Inputs,',
 		'\t[[storage(1)]] results: Results,', '}', '']
 	out += ['struct Pixel {', '\t[[color(0)]] color: f32x4,', '}', '']
+	out += ['struct Covered {', '\t[[position]] position: f32x4,', '}', '']
+	out += ['[[stage(.Vertex)]]', 'fn cover() -> Covered with (vert: std::Vertex) {',
+		'\tlet uv = i32x2 { (vert.index << 1) & 2, vert.index & 2 } as f32x2;',
+		'\treturn { f32x4 { uv * 2.0 - 1.0, 0.0, 1.0 } };', '}', '']
 	out += ['[[stage(.Fragment)]]', 'fn calls(fs: Calls) -> Pixel {'] + calls
 	out += ['\treturn { f32x4 { 0.0, 0.0, 0.0, 1.0 } };', '}']
 	with open(target, 'w', encoding='utf-8') as handle:

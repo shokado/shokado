@@ -476,5 +476,5 @@ const RHI GL_RHI = {
 	SKD_ALIGNOF(GLDevice), gl_init, gl_fini, gl_create_program, gl_destroy_program, gl_create_buffer,
 	gl_destroy_buffer, gl_create_texture, gl_destroy_texture, gl_upload_buffer, gl_download_buffer,
 	gl_download_texture, gl_submit, gl_present, gl_describe, SKD_NULLPTR,
-	{ { SKD_NULLPTR, 0 }, SKD_STRING_INIT("opengl4.5") }
+	{ { SKD_NULLPTR, 0 }, { SKD_NULLPTR, 0 }, SKD_STRING_INIT("opengl4.5") }
 };

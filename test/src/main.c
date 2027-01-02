@@ -27,9 +27,11 @@ typedef struct MainView    MainView;
 typedef struct MainSamples MainSamples;
 typedef struct MainReach   MainReach;
 
-enum MainMode { MAIN_COMPILE, MAIN_VERIFY, MAIN_EXECUTE, MAIN_GRAPHICS, MAIN_COMPUTE, MAIN_MODES };
+enum MainMode {
+	MAIN_COMPILE, MAIN_VERIFY, MAIN_EXECUTE, MAIN_GRAPHICS, MAIN_COMPUTE, MAIN_PIPELINE, MAIN_MODES
+};
 
-enum MainUse { MAIN_RASTER, MAIN_IMAGE, MAIN_FLOATS };
+enum MainUse { MAIN_RASTER, MAIN_IMAGE, MAIN_FLOATS, MAIN_ANY };
 
 struct MainValues {
 	char**    text;
@@ -109,11 +111,11 @@ static const Cmd* const MAIN_CMDS[] = {
 
 static const SKDString MAIN_MODE_NAMES[MAIN_MODES] = {
 	SKD_STRING_INIT("--compile"), SKD_STRING_INIT("--verify"), SKD_STRING_INIT("--execute"),
-	SKD_STRING_INIT("--graphics"), SKD_STRING_INIT("--compute")
+	SKD_STRING_INIT("--graphics"), SKD_STRING_INIT("--compute"), SKD_STRING_INIT("--pipeline")
 };
 
 static const SKDString MAIN_LANGUAGES[RHI_LANGUAGE_COUNT] = {
-	SKD_STRING_INIT("glsl"), SKD_STRING_INIT("spirv"), SKD_STRING_INIT("dxil")
+	SKD_STRING_INIT("glsl"), SKD_STRING_INIT("spirv"), SKD_STRING_INIT("dxil"), SKD_STRING_INIT("air")
 };
 
 static const SKDString MAIN_PIPELINES[] = {
@@ -135,6 +137,7 @@ static int main_usage(void) {
 		"  --execute NAME...\n"
 		"  --graphics [API...] FILE...\n"
 		"  --compute [API...] FILE\n"
+		"  --pipeline [API...] FILE...\n"
 		"  --expect VALUE...\n"
 		"  --input VALUE...\n"
 		"  --window\n"
@@ -159,7 +162,7 @@ static SKDBool main_selects(const char* arg) {
 static int main_skip(int argc, char** argv, int at) {
 	const SKDString arg = host_string(argv[at]);
 	const SKDLength mode = skd_string_search(MAIN_MODE_NAMES, MAIN_MODES, sizeof(SKDString), arg);
-	if (mode == MAIN_GRAPHICS || mode == MAIN_COMPUTE) {
+	if (mode == MAIN_GRAPHICS || mode == MAIN_COMPUTE || mode == MAIN_PIPELINE) {
 		for (at++; at < argc && main_selects(argv[at]); at++) {
 		}
 		return at;
@@ -374,8 +377,17 @@ static SKDBool main_reflect(Suite* suite, MainShaders* shaders, const SKDIRFunct
 		const SKDUint32 layers = !layered
 			? 1
 			: (skd_type_layers(type) != 0 ? skd_type_layers(type) : MAIN_LAYERS);
+		const SKDBool any = use == MAIN_ANY;
 		RHIKind kind = RHI_KIND_STORAGE;
-		if (frame) {
+		if (any) {
+			if (binding.kind == SKD_IR_BIND_CONSTANT) {
+				kind = RHI_KIND_CONSTANT;
+			} else if (binding.kind == SKD_IR_BIND_IMAGE) {
+				kind = RHI_KIND_IMAGE;
+			} else if (binding.kind == SKD_IR_BIND_TEXTURE) {
+				kind = skd_type_is_sampled(type) ? RHI_KIND_SAMPLED : RHI_KIND_TEXTURE;
+			}
+		} else if (frame) {
 			kind = RHI_KIND_CONSTANT;
 		} else if (image) {
 			kind = RHI_KIND_IMAGE;
@@ -388,7 +400,7 @@ static SKDBool main_reflect(Suite* suite, MainShaders* shaders, const SKDIRFunct
 		};
 		if (!skd_bitset_test(&reach.globals, i) || global->storage != SKD_IR_STORAGE_BOUND) {
 			continue;
-		} else if (!frame && !floats && !image && !sampled) {
+		} else if (!any && !frame && !floats && !image && !sampled) {
 			const SKDString kind = skd_ir_bind_row((SKDIRBind)binding.kind)->name;
 			return suite_fail(suite, "'{}' binds {}({}) as {}, and the suite binds only {}",
 				fn->symbol.name, kind, binding.number, global->symbol.type, MAIN_TAKES[use]);
@@ -423,12 +435,15 @@ static SKDBool main_shaders(Suite* suite, SKDIRModule* module, enum MainUse use,
 	static const SKDString NAMES[3] = {
 		SKD_STRING_INIT("vertex"), SKD_STRING_INIT("fragment"), SKD_STRING_INIT("compute")
 	};
+	const SKDBool raster = use == MAIN_RASTER
+	                    || (use == MAIN_ANY && (main_entry(module, RHI_STAGE_VERTEX)
+	                                         || main_entry(module, RHI_STAGE_FRAGMENT)));
 	shaders->module = module;
-	shaders->count = use == MAIN_RASTER ? 2 : 1;
+	shaders->count = raster ? 2 : 1;
 	shaders->n_bindings = 0;
 	shaders->first = 0;
 	for (SKDLength n = shaders->count, i = 0; i < n; i++) {
-		const RHIStage stage = use == MAIN_RASTER ? (RHIStage)i : RHI_STAGE_COMPUTE;
+		const RHIStage stage = raster ? (RHIStage)i : RHI_STAGE_COMPUTE;
 		const SKDIRFunction* const entry = main_entry(module, stage);
 		if (!entry) {
 			return suite_fail(suite, "there is no {} entry point", NAMES[stage]);
@@ -452,6 +467,7 @@ static RHIProgram main_program(Suite* suite, const MainDevice* device, const Mai
 		made[i].language = language;
 		made[i].entry = entry->symbol.name;
 		made[i].n_clip_distances = 0;
+		skd_memory_copy(made[i].workgroup, entry->workgroup, sizeof made[i].workgroup);
 		for skd_slice_enumerate(k, entry->outputs) {
 			const SKDIRBinding binding = skd_slice_load(entry->outputs, k);
 			const SKDBool clip = binding.kind == SKD_IR_BIND_BUILTIN
@@ -1160,6 +1176,42 @@ static void main_compute(Suite* suite, const MainOptions* options, SKDString pat
 	main_end(suite, path, &ran, ok);
 }
 
+static void main_pipeline(Suite* suite, const MainOptions* options, SKDString path) {
+	SuiteModules modules;
+	MainShaders shaders;
+	MainConfigs ran;
+	ran.count = 0;
+	suite_begin(suite);
+	suite_modules_init(&modules, &suite->host.context);
+	SKDBool ok = suite_load(suite, &modules, path) == SKD_STATUS_OK
+	          && main_shaders(suite, &modules.linked, MAIN_ANY, &shaders);
+	for (SKDLength api = 0; ok && api < RHI_API_COUNT; api++) {
+		MainDevice device;
+		if (!(options->apis >> api & 1u)) {
+			continue;
+		}
+		const SKDBool opened = main_open(suite, options, &device, (RHIApi)api, MAIN_SIZE, MAIN_SIZE,
+			SKD_NULLPTR);
+		for (SKDLength language = 0; opened && language < RHI_LANGUAGE_COUNT; language++) {
+			if (!rhi_supports(device.device, (RHILanguage)language)) {
+				continue;
+			}
+			const RHIProgram program = main_program(suite, &device, &shaders, (RHILanguage)language);
+			if (program) {
+				main_destroy(&device, program, 0, 0);
+				main_add(&ran, (RHIApi)api, (RHILanguage)language,
+					MAIN_PIPELINES[shaders.stages[0] == RHI_STAGE_COMPUTE]);
+			} else {
+				ok = false;
+			}
+		}
+		ok = main_close(&device) && opened && ok;
+	}
+	ok = ok && (ran.count != 0 || suite_fail(suite, "no API ran"));
+	suite_modules_fini(&modules);
+	main_end(suite, path, &ran, ok);
+}
+
 int main(int argc, char** argv) {
 	static Suite suite;
 	MainOptions options;
@@ -1168,7 +1220,8 @@ int main(int argc, char** argv) {
 	} else if (!suite_init(&suite, options.std)) {
 		return 1;
 	}
-	const SKDBool graphics = options.mode == MAIN_GRAPHICS || options.mode == MAIN_COMPUTE;
+	const SKDBool graphics = options.mode == MAIN_GRAPHICS || options.mode == MAIN_COMPUTE
+	                      || options.mode == MAIN_PIPELINE;
 	const SKDBool video = graphics && SDL_Init(SDL_INIT_VIDEO);
 	if (graphics && !video) {
 		suite_begin(&suite);
@@ -1190,6 +1243,8 @@ int main(int argc, char** argv) {
 			main_graphics(&suite, &options, item);
 		} else if (options.mode == MAIN_COMPUTE && video) {
 			main_compute(&suite, &options, item);
+		} else if (options.mode == MAIN_PIPELINE && video) {
+			main_pipeline(&suite, &options, item);
 		}
 	}
 	if (video) {

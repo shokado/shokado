@@ -657,7 +657,7 @@ static void skd_lower_arith_inverse(SKDLower* arith) {
 // Native for: SPIR-V with VK_KHR_maintenance8, DXIL, AIR. Lowered for: GLSL, other SPIR-V
 // irem a, b -> a - b * (a / b)
 //
-// Native for: Vulkan SPIR-V, DXIL, AIR. Lowered for: GLSL, OpenGL SPIR-V, whose OpFRem has no
+// Native for: Vulkan SPIR-V, AIR. Lowered for: GLSL, OpenGL SPIR-V, DXIL, whose frem has no
 // precision
 // frem a, b -> a - b * trunc (a / b)
 // Native for: GLSL, SPIR-V. Lowered for: DXIL, AIR, VM
@@ -773,7 +773,7 @@ static void skd_lower_arith_frexp(SKDLower* arith) {
 	skd_ir_pass_remove(&arith->pass, inst, mantissa);
 }
 
-// Native for: AIR. Lowered for: GLSL, SPIR-V, DXIL, VM
+// Lowered for: GLSL, SPIR-V, DXIL, AIR, VM
 // ilogb x -> f = exponent field of x
 //            z = leading zeros of the fraction field of x
 //            e = f == 0 ? -bias - z : f - bias

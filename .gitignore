@@ -1,6 +1,7 @@
 # Everything starting with a dot except gitignore.
 .*
 !.gitignore
+!.github
 
 # Python cache
 __pycache__/

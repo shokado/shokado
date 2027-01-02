@@ -3,12 +3,17 @@
 static const RHI* const RHIS[RHI_API_COUNT] = {
 	&GL_RHI, &VK_RHI,
 #ifdef RHI_VKD3D
-	&DX_RHI
+	&DX_RHI,
+#else
+	SKD_NULLPTR,
+#endif
+#ifdef RHI_METAL
+	&MTL_RHI
 #endif
 };
 
 static const SKDString RHI_NAMES[RHI_API_COUNT] = {
-	SKD_STRING_INIT("gl"), SKD_STRING_INIT("vk"), SKD_STRING_INIT("dx")
+	SKD_STRING_INIT("gl"), SKD_STRING_INIT("vk"), SKD_STRING_INIT("dx"), SKD_STRING_INIT("mtl")
 };
 
 RHIApi rhi_find(SKDString name) {

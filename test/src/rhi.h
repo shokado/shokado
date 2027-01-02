@@ -20,10 +20,12 @@ typedef SKDUint32 RHITexture;
 #define RHI_BINDINGS    16
 #define RHI_ATTACHMENTS 8
 
-enum RHIApi { RHI_API_GL, RHI_API_VK, RHI_API_DX, RHI_API_COUNT };
+enum RHIApi { RHI_API_GL, RHI_API_VK, RHI_API_DX, RHI_API_MTL, RHI_API_COUNT };
 typedef enum RHIApi RHIApi;
 
-enum RHILanguage { RHI_LANGUAGE_GLSL, RHI_LANGUAGE_SPIRV, RHI_LANGUAGE_DXIL, RHI_LANGUAGE_COUNT };
+enum RHILanguage {
+	RHI_LANGUAGE_GLSL, RHI_LANGUAGE_SPIRV, RHI_LANGUAGE_DXIL, RHI_LANGUAGE_AIR, RHI_LANGUAGE_COUNT
+};
 typedef enum RHILanguage RHILanguage;
 
 enum RHIStage { RHI_STAGE_VERTEX, RHI_STAGE_FRAGMENT, RHI_STAGE_COMPUTE };
@@ -69,6 +71,7 @@ struct RHIShader {
 	SKDString   code;
 	SKDString   entry;
 	SKDUint32   n_clip_distances;
+	SKDUint32   workgroup[3];
 };
 
 struct RHIAttachment {
@@ -130,6 +133,7 @@ struct RHI {
 extern const RHI GL_RHI;
 extern const RHI VK_RHI;
 extern const RHI DX_RHI;
+extern const RHI MTL_RHI;
 
 RHIApi rhi_find(SKDString name);
 SKDBool rhi_available(RHIApi api);

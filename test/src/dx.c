@@ -17,10 +17,26 @@
 #define DX_VIEWS   256
 #define DX_FORMAT  DXGI_FORMAT_R8G8B8A8_UNORM
 
+// Windows has its own Direct3D 12. For Shader Model 6.9, Microsoft's Agility SDK is in D3D12 next
+// to the program, where Windows finds it through these exports. Without a GPU, the default device
+// is WARP, and the d3d10warp.dll next to the program is from Microsoft's WARP package.
 #ifdef _WIN32
-#define DX_DXGI "dxgi.dll"
+SKD_EXTERN_C_BEGIN
+
+__declspec(dllexport) UINT D3D12SDKVersion = 621;
+__declspec(dllexport) const char* D3D12SDKPath = ".\\D3D12\\";
+
+SKD_EXTERN_C_END
+
+#define DX_CORE         "d3d10warp.dll"
+#define DX_LIBRARY      "d3d12.dll"
+#define DX_DXGI         "dxgi.dll"
+#define DX_WINDOW_FLAGS 0
 #else
-#define DX_DXGI "libdxvk_dxgi.so"
+#define DX_CORE         RHI_VKD3D "/libvkd3d-proton-d3d12core.so"
+#define DX_LIBRARY      RHI_VKD3D "/libvkd3d-proton-d3d12.so"
+#define DX_DXGI         "libdxvk_dxgi.so"
+#define DX_WINDOW_FLAGS SDL_WINDOW_VULKAN
 #endif
 
 DEFINE_GUID(DX_IID_DXGI_DEVICE, 0x54ec77fa, 0x1377, 0x44e6, 0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44,
@@ -435,8 +451,8 @@ static SKDBool dx_init(RHIDevice* device, SKDUint32 width, SKDUint32 height, SKD
 	queue.Type = direct;
 	SDL_setenv_unsafe("VKD3D_DEBUG", "err", 0);
 	SDL_setenv_unsafe("VKD3D_SHADER_CACHE_PATH", "0", 0);
-	dx->core = SDL_LoadObject(RHI_VKD3D "/libvkd3d-proton-d3d12core.so");
-	dx->library = dx->core ? SDL_LoadObject(RHI_VKD3D "/libvkd3d-proton-d3d12.so") : SKD_NULLPTR;
+	dx->core = SDL_LoadObject(DX_CORE);
+	dx->library = dx->core ? SDL_LoadObject(DX_LIBRARY) : SKD_NULLPTR;
 	if (!dx->library) {
 		return rhi_fail(dx, "SDL: {}", host_string(SDL_GetError()));
 	}
@@ -925,7 +941,7 @@ static void dx_describe(RHIDevice* device, SKDStream* stream) {
 }
 
 static SKDBool dx_available(void) {
-	SDL_SharedObject* const core = SDL_LoadObject(RHI_VKD3D "/libvkd3d-proton-d3d12core.so");
+	SDL_SharedObject* const core = SDL_LoadObject(DX_CORE);
 	if (core) {
 		SDL_UnloadObject(core);
 	}
@@ -933,7 +949,7 @@ static SKDBool dx_available(void) {
 }
 
 const RHI DX_RHI = {
-	SDL_WINDOW_VULKAN, 1u << RHI_LANGUAGE_DXIL, sizeof(DXDevice), SKD_ALIGNOF(DXDevice), dx_init,
+	DX_WINDOW_FLAGS, 1u << RHI_LANGUAGE_DXIL, sizeof(DXDevice), SKD_ALIGNOF(DXDevice), dx_init,
 	dx_fini, dx_create_program, dx_destroy_program, dx_create_buffer, dx_destroy_buffer,
 	dx_create_texture, dx_destroy_texture, dx_upload_buffer, dx_download_buffer, dx_download_texture,
 	dx_submit, dx_present, dx_describe, dx_available

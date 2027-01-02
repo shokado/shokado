@@ -4,7 +4,8 @@
 import std;
 
 struct Data {
-	[[storage(0)]] values: [array; _]f32,
+	[[storage(0)]] values:  [array; _]f32,
+	[[storage(1)]] results: [array; _]f32,
 }
 
 [[stage(.Compute), workgroup_size(24)]]
@@ -59,7 +60,7 @@ fn wide(cs: Data) with (t: std::Dispatch) {
 		(std::min3(smin, szero, smax) == smin) as i32 + (std::max3(smin, szero, smax) == smax) as i32 * 2 + (std::median3(smin, szero, smax) == szero) as i32 * 4,
 		(std::min3(zero, hi1, ones) == zero) as i32 + (std::max3(zero, hi1, ones) == ones) as i32 * 2 + (std::median3(zero, hi1, ones) == hi1) as i32 * 4,
 	};
-	cs.values[i] = results[i] as f32;
+	cs.results[i] = results[i] as f32;
 }
 
 [[stage(.Compute), workgroup_size(16)]]
@@ -102,7 +103,7 @@ fn narrow(cs: Data) with (t: std::Dispatch) {
 		a16s as i32 + (a16c as i32) * 10 + (s16d as i32) * 100,
 		u16lo as i32 + (u16hi as i32) * 10 + (i16lo as i32) + (i16hi as i32) + (s16b as i32),
 	};
-	cs.values[i] = results[i] as f32;
+	cs.results[i] = results[i] as f32;
 }
 
 [[stage(.Compute), workgroup_size(1)]]

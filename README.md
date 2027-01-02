@@ -1,5 +1,7 @@
 # Shokado
 
+[![CI](https://github.com/shokado/shokado/actions/workflows/ci.yml/badge.svg)](https://github.com/shokado/shokado/actions/workflows/ci.yml)
+
 GPU compiler infrastructure. Shokado does for GPU languages what LLVM does for CPU ones: an IR, a verifier, a linker, an optimizer, code generators, and a VM. It's one C library without dependencies, small enough to vendor, and [safe to run on untrusted input](https://shokado.org/bounty.html).
 
 The documentation is on the website, [shokado.org](https://shokado.org). This is an alpha release. Its status is on the [roadmap](https://shokado.org/roadmap.html).

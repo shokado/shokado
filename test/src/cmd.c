@@ -218,7 +218,9 @@ static SKDIRModule* suite_find(SuiteModules* modules, SKDString name) {
 static SKDStatus suite_sibling(Suite* suite, SKDString path, SKDString name, SKDString* sibling) {
 	SKDBufferStream buffer;
 	SKDLength cut = skd_string_length(path);
-	for (; cut != 0 && skd_slice_load(path, cut - 1) != '/'; cut--) {
+	for (; cut != 0 && skd_slice_load(path, cut - 1) != '/'
+	    && skd_slice_load(path, cut - 1) != '\\'; cut--)
+	{
 	}
 	SKDStream* const stream = skd_buffer_stream_init(&buffer, SKD_NULLPTR, &suite->host.heap);
 	const SKDString prefix = skd_string_slice(path, 0, cut);

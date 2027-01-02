@@ -136,6 +136,7 @@ struct VKFeatures {
 	VkPhysicalDeviceShaderSubgroupRotateFeaturesKHR       subgroup_rotate;
 	VkPhysicalDeviceShaderReplicatedCompositesFeaturesEXT replicated;
 	VkPhysicalDeviceShaderConstantDataFeaturesKHR         constant_data;
+	VkPhysicalDeviceVulkan11Features                      vulkan11;
 	VkPhysicalDeviceVulkan12Features                      vulkan12;
 };
 
@@ -316,7 +317,8 @@ static void* vk_chain_features(VKFeatures* features, const SKDBool* known, void*
 	void* const rotate = vk_chain(known[2], &features->subgroup_rotate, replicated);
 	void* const float2 = vk_chain(known[1], &features->atomic_float2, rotate);
 	features->vulkan12.pNext = vk_chain(known[0], &features->atomic_float, float2);
-	return &features->vulkan12;
+	features->vulkan11.pNext = &features->vulkan12;
+	return &features->vulkan11;
 }
 
 static void* vk_enable_features(VKDevice* vk, VKFeatures* features, SKDGenOptions* options,
@@ -335,6 +337,7 @@ static void* vk_enable_features(VKDevice* vk, VKFeatures* features, SKDGenOption
 		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_REPLICATED_COMPOSITES_FEATURES_EXT;
 	features->constant_data.sType =
 		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_CONSTANT_DATA_FEATURES_KHR;
+	features->vulkan11.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
 	features->vulkan12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
 	vk->EnumerateDeviceExtensionProperties(vk->physical, SKD_NULLPTR, &n_have, have);
 	const char* const names[6] = {
@@ -366,10 +369,28 @@ static void* vk_enable_features(VKDevice* vk, VKFeatures* features, SKDGenOption
 	options->vk_scalar_block_layout = features->vulkan12.scalarBlockLayout != VK_FALSE;
 	options->vk_uniform_buffer_standard_layout =
 		features->vulkan12.uniformBufferStandardLayout != VK_FALSE;
+	const VkBool32 storage16 = features->vulkan11.storageBuffer16BitAccess;
+	const VkBool32 uniform16 = features->vulkan11.uniformAndStorageBuffer16BitAccess;
+	const VkBool32 int8 = features->vulkan12.shaderInt8;
+	const VkBool32 float16 = features->vulkan12.shaderFloat16;
+	const VkBool32 storage8 = features->vulkan12.storageBuffer8BitAccess;
+	const VkBool32 uniform8 = features->vulkan12.uniformAndStorageBuffer8BitAccess;
+	const VkBool32 viewport = features->vulkan12.shaderOutputViewportIndex;
+	const VkBool32 layer = features->vulkan12.shaderOutputLayer;
+	skd_memory_fill(&features->vulkan11, 0, sizeof features->vulkan11);
+	features->vulkan11.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
+	features->vulkan11.storageBuffer16BitAccess = storage16;
+	features->vulkan11.uniformAndStorageBuffer16BitAccess = uniform16;
 	skd_memory_fill(&features->vulkan12, 0, sizeof features->vulkan12);
 	features->vulkan12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
 	features->vulkan12.shaderBufferInt64Atomics = options->vk_shader_atomic_int64;
 	features->vulkan12.shaderSharedInt64Atomics = options->vk_shader_atomic_int64;
+	features->vulkan12.shaderInt8 = int8;
+	features->vulkan12.shaderFloat16 = float16;
+	features->vulkan12.storageBuffer8BitAccess = storage8;
+	features->vulkan12.uniformAndStorageBuffer8BitAccess = uniform8;
+	features->vulkan12.shaderOutputViewportIndex = viewport;
+	features->vulkan12.shaderOutputLayer = layer;
 	features->vulkan12.scalarBlockLayout = options->vk_scalar_block_layout;
 	features->vulkan12.uniformBufferStandardLayout = options->vk_uniform_buffer_standard_layout;
 	return vk_chain_features(features, known, tail);
@@ -413,6 +434,9 @@ static SKDBool vk_create_device(VKDevice* vk, SKDGenOptions* options) {
 	core.features.shaderCullDistance = has.shaderCullDistance;
 	core.features.multiViewport = has.multiViewport;
 	core.features.geometryShader = has.geometryShader;
+	core.features.shaderInt16 = has.shaderInt16;
+	core.features.shaderInt64 = has.shaderInt64;
+	core.features.shaderFloat64 = has.shaderFloat64;
 	info.pNext = &core;
 	info.queueCreateInfoCount = 1;
 	info.pQueueCreateInfos = &queue;
@@ -1258,5 +1282,5 @@ const RHI VK_RHI = {
 	vk_fini, vk_create_program, vk_destroy_program, vk_create_buffer, vk_destroy_buffer,
 	vk_create_texture, vk_destroy_texture, vk_upload_buffer, vk_download_buffer, vk_download_texture,
 	vk_submit, vk_present, vk_describe, SKD_NULLPTR,
-	{ { SKD_NULLPTR, 0 }, SKD_STRING_INIT("vulkan1.3") }
+	{ { SKD_NULLPTR, 0 }, { SKD_NULLPTR, 0 }, SKD_STRING_INIT("vulkan1.3") }
 };
